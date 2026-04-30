@@ -1,0 +1,26 @@
+# 系統檔案
+.DS_Store
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# 編輯器設定
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 日誌與暫存
+*.log
+*.tmp
+
+# Node modules（如果未來導入工具鏈）
+node_modules/
+
+# 環境變數（如果未來改成需要 .env）
+.env
+.env.local
+
+# 內部工作筆記（不交付給客戶）
+工程款項進度.md

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>川互設計 - 報價系統 (雲端升級版)</title>
+
+    <link rel="stylesheet" href="assets/quotation.css">
+
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore-compat.js"></script>
+
+    <script src="assets/firebase-config.js"></script>
+    <script src="assets/config.js"></script>
+</head>
+<body>
+
+    <div id="loading-overlay">
+        <div class="loader-spinner"></div>
+        <span id="loading-text">資料處理中，請稍候...</span>
+    </div>
+
+    <div id="page-dashboard" class="page active">
+        <div class="dashboard-header">
+            <div style="display: flex; align-items: center; gap: 15px;">
+                <a href="index.html" style="text-decoration: none; background-color: #e2e8f0; color: #475569; padding: 8px 15px; border-radius: 6px; font-weight: bold; font-size: 14px; transition: 0.2s;">🏠 返回入口</a>
+                <h1>川互設計 - 報價系統 (雲端同步)</h1>
+            </div>
+            <div class="header-btn-group">
+                <button id="btnImportOldExcel" class="btn-import-excel" title="上傳過去的 Excel 報價單">📂 匯入舊版 Excel (學習資料)</button>
+                <input type="file" id="importOldExcelInput" accept=".xlsx, .xls, .csv" style="display: none;" multiple>
+                <button id="btnExportBackup" class="btn-backup" title="匯出雲端資料庫備份">📥 系統備份</button>
+                <button id="btnImportBackup" class="btn-restore">📤 系統還原</button>
+                <input type="file" id="importFileInput" accept=".json" style="display: none;">
+                <button class="btn-new-project" id="btnGoToNewProject">＋ 新增案場</button>
+            </div>
+        </div>
+        <div class="project-grid" id="projectGrid"></div>
+    </div>
+
+    <div id="page-quotation" class="page">
+        <div class="nav-bar">
+            <button class="btn-back" id="btnBackToDashboard">← 返回列表</button>
+            <span style="color: #7f8c8d; font-size: 14px;">目前編輯中：<strong id="currentDocIdDisplay">新案場</strong><span id="autoSaveStatus" class="auto-save-status saved">✓ 已儲存</span></span>
+        </div>
+
+        <div id="pdf-export-area">
+            <div class="doc-header-card">
+                <div class="doc-title-row">
+                    <h2>預估裝修工程報價表</h2>
+                    <div>報價日期：<input type="date" id="docDate" style="padding:5px; border:1px solid #ccc; border-radius:4px;"></div>
+                </div>
+                <table class="info-table">
+                    <tr>
+                        <th>客戶姓名 / 電話</th>
+                        <td><input type="text" id="clientName" class="short-input" placeholder="客戶姓名"> / <input type="text" id="clientPhone" class="short-input" placeholder="電話"></td>
+                        <th>承案設計師 / 電話</th>
+                        <td><input type="text" id="designerName" class="short-input" value="川互設計師"> / <input type="text" id="designerPhone" class="short-input" value="0989-896-296"></td>
+                    </tr>
+                    <tr>
+                        <th>案件名稱</th>
+                        <td><input type="text" id="projectName" placeholder="案件名稱" style="width: 95%;"></td>
+                        <th>公司電話 / 統編</th>
+                        <td><input type="text" id="companyPhone" class="short-input" value="(03)-360-4255"> / <input type="text" id="companyId" class="short-input" value="69503772"></td>
+                    </tr>
+                    <tr>
+                        <th>案件地址</th>
+                        <td><input type="text" id="projectAddress" placeholder="案件地址" style="width: 95%;"></td>
+                        <th>公司地址</th>
+                        <td><input type="text" id="companyAddress" value="桃園市設計區創意路1號" style="width: 95%;"></td>
+                    </tr>
+                </table>
+            </div>
+
+            <div class="sticky-controls">
+                <button id="toggleBtn" class="btn-toggle">隱藏內部成本 (切換為客戶版)</button>
+                <div class="controls-right">
+                    <div class="grand-total">總計工程款：<span id="grandTotalText">0</span></div>
+                    <button id="btnExportPDF" class="btn-export-pdf" title="自動展開全部細項，轉存完美比例 PDF">📄 下載客戶版 PDF</button>
+                    <button id="btnSaveToCloud" class="btn-save">☁️ 儲存至雲端</button>
+                </div>
+            </div>
+
+            <div id="quotationContainer"></div>
+
+            <div class="category-block summary-block">
+                <div class="category-header" style="border-bottom: none; margin-bottom: 0; cursor: default;">
+                    <h2 class="category-title">預估工程估價單明細 (總表)</h2>
+                </div>
+                <div class="quote-table-scroll-wrapper">
+                <table class="quote-table" id="summaryTable">
+                    <thead>
+                        <tr>
+                            <th width="6%">項次</th>
+                            <th width="18%">工程類別</th>
+                            <th width="12%">金額</th>
+                            <th class="internal-col" width="12%">單價成本</th>
+                            <th class="internal-col" width="12%">利潤總和</th>
+                            <th class="internal-col" width="8%">成數</th>
+                            <th width="32%">備註說明</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                    <tfoot>
+                        <tr style="background-color: #fafbfc;">
+                            <td colspan="2" class="tfoot-label">工程金額：</td>
+                            <td><span id="sumProjectAmtClient" class="highlight-amount">0</span></td>
+                            <td class="internal-col"><span id="sumProjectAmtCost" class="readonly-num">0</span></td>
+                            <td class="internal-col"><span id="sumProjectAmtProfit" class="highlight-profit">0</span></td>
+                            <td class="internal-col"><span id="sumProjectAmtMargin" class="readonly-num">0.00</span></td>
+                            <td></td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" class="tfoot-label">
+                                監造費 <input type="number" id="managementFeePct" value="8" style="width: 45px; padding:2px; text-align: center; border: 1px solid #ccc; border-radius: 4px;"> %：
+                            </td>
+                            <td><span id="sumMgmtFeeClient" class="highlight-amount">0</span></td>
+                            <td class="internal-col"><span id="sumMgmtFeeCost" class="readonly-num">0</span></td>
+                            <td class="internal-col"><span id="sumMgmtFeeProfit" class="highlight-profit">0</span></td>
+                            <td class="internal-col">-</td>
+                            <td><textarea id="mgmtFeeRemark" class="sum-remark" rows="1" placeholder="監造費備註..."></textarea></td>
+                        </tr>
+                        <tr style="background-color: #f8f9fa;">
+                            <td colspan="2" class="tfoot-label">合　　計：</td>
+                            <td><span id="sumSubtotalClient" class="highlight-amount">0</span></td>
+                            <td class="internal-col"><span id="sumSubtotalCost" class="readonly-num">0</span></td>
+                            <td class="internal-col"><span id="sumSubtotalProfit" class="highlight-profit">0</span></td>
+                            <td class="internal-col"><span id="sumSubtotalMargin" class="readonly-num">0.00</span></td>
+                            <td></td>
+                        </tr>
+                        <tr>
+                            <td colspan="2" class="tfoot-label">
+                                營業稅 <input type="number" id="taxPct" value="5" style="width: 45px; padding:2px; text-align: center; border: 1px solid #ccc; border-radius: 4px;"> %：
+                            </td>
+                            <td><span id="sumTaxClient" class="highlight-amount">0</span></td>
+                            <td class="internal-col"><span id="sumTaxCost" class="readonly-num">0</span></td>
+                            <td class="internal-col"><span id="sumTaxProfit" class="highlight-profit">0</span></td>
+                            <td class="internal-col">-</td>
+                            <td><textarea id="taxRemark" class="sum-remark" rows="1" placeholder="如需開發票另加5%稅金..."></textarea></td>
+                        </tr>
+                        <tr class="tfoot-final-row">
+                            <td colspan="2" class="tfoot-label">總　　計：</td>
+                            <td><span id="sumFinalTotalClient" style="color: #c0392b !important;">0</span></td>
+                            <td class="internal-col"><span id="sumFinalTotalCost">0</span></td>
+                            <td class="internal-col"><span id="sumFinalTotalProfit" style="color: #27ae60 !important;">0</span></td>
+                            <td class="internal-col"><span id="sumFinalTotalMargin">0.00</span></td>
+                            <td style="color: #c0392b !important; text-align: right; padding-right: 20px;">總計工程款：NT$ <span id="summaryGrandTotalText">0</span></td>
+                        </tr>
+                    </tfoot>
+                </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="pasteModal" class="modal-overlay">
+        <div class="modal-content">
+            <h3>📋 從 Excel 貼上資料</h3>
+            <p style="color: #7f8c8d; font-size: 14px;">請在 Excel 中框選範圍（A欄 到 Q欄）後複製，點擊下方框框按 Ctrl+V 貼上。</p>
+            <textarea id="pasteArea" rows="12" placeholder="請在此按 Ctrl+V 貼上 Excel 內容..."></textarea>
+            <div class="modal-btns">
+                <button id="btnCancelPaste" class="btn-cancel">取消</button>
+                <button id="btnConfirmPaste" class="btn-save" style="background-color: var(--brand-accent)">確認貼上</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="assets/quotation.js"></script>
+</body>
+</html>
