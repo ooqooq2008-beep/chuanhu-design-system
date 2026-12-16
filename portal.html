@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>川互設計 - 工作室管理入口</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="assets/firebase-config.js"></script>
+    <script src="assets/auth.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        body { font-family: 'Inter', 'Noto Sans TC', sans-serif; background: #f8fafc; }
+        [v-cloak] { display: none; }
+        .field { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 16px; background: #fff; }
+        .btn { padding: 10px 16px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+    </style>
+</head>
+<body class="text-slate-800 antialiased">
+<div id="app" v-cloak class="min-h-screen pb-24 md:pb-10">
+
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto px-4 h-14 flex items-center gap-3">
+            <a href="index.html" class="text-slate-400 hover:text-slate-700 text-sm">← 入口</a>
+            <h1 class="font-bold text-lg">管理入口</h1>
+            <nav class="hidden md:flex gap-1 ml-6">
+                <button v-for="t in tabs" :key="t.key" @click="tab = t.key"
+                        class="px-3 py-1.5 rounded-lg text-sm font-semibold"
+                        :class="tab === t.key ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'">
+                    {{ t.label }}<span v-if="t.key === 'tasks' && overdueCount" class="ml-1 text-red-500">{{ overdueCount }}</span>
+                </button>
+            </nav>
+        </div>
+        <div v-if="tab !== 'overview'" class="max-w-5xl mx-auto px-4 pb-3">
+            <select v-model="caseFilter" class="field md:max-w-xs">
+                <option value="">全部案件</option>
+                <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+        </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto px-4 py-6">
+        <p v-if="loading" class="text-slate-500">讀取中…</p>
+
+        <!-- ================= 總覽 ================= -->
+        <section v-else-if="tab === 'overview'">
+            <h2 class="text-xl font-bold mb-1">各案總覽</h2>
+            <p class="text-sm text-slate-500 mb-5">案件來自「工程帳務中心」的案場。逾期多的排前面。</p>
+            <p v-if="!overview.length" class="text-slate-500">還沒有案場，請先到工程帳務中心建立。</p>
+            <div class="grid gap-4 md:grid-cols-2">
+                <div v-for="c in overview" :key="c.id" class="bg-white border border-slate-200 rounded-2xl p-5">
+                    <div class="flex justify-between gap-3">
+                        <div>
+                            <div class="font-bold text-lg leading-snug">{{ c.name }}</div>
+                            <div class="text-xs text-slate-400 mt-0.5">{{ c.code }} · 帳務狀態：{{ c.status }}</div>
+                        </div>
+                        <select :value="c.phase" @change="setPhase(c.id, $event.target.value)" class="text-sm border border-slate-200 rounded-lg px-2 h-9 bg-white">
+                            <option value="">階段</option>
+                            <option v-for="ph in PHASES" :key="ph">{{ ph }}</option>
+                        </select>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 mt-4 text-center">
+                        <button @click="openCase(c.id, 'tasks')" class="rounded-xl py-2 bg-slate-50">
+                            <div class="text-xl font-bold">{{ c.openTasks }}</div><div class="text-xs text-slate-500">待辦</div>
+                        </button>
+                        <button @click="openCase(c.id, 'tasks')" class="rounded-xl py-2" :class="c.overdue ? 'bg-red-50 text-red-600' : 'bg-slate-50'">
+                            <div class="text-xl font-bold">{{ c.overdue }}</div><div class="text-xs">逾期</div>
+                        </button>
+                        <button @click="openCase(c.id, 'issues')" class="rounded-xl py-2 bg-slate-50">
+                            <div class="text-xl font-bold">{{ c.openIssues }}</div><div class="text-xs text-slate-500">未結議題</div>
+                        </button>
+                    </div>
+                    <div class="text-xs text-slate-400 mt-3">最近會議：{{ c.lastMeeting || '尚無紀錄' }}</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= 待辦 ================= -->
+        <section v-else-if="tab === 'tasks'">
+            <h2 class="text-xl font-bold mb-4">跨案待辦</h2>
+            <form @submit.prevent="addTask" class="bg-white border border-slate-200 rounded-2xl p-4 grid gap-3 md:grid-cols-6 mb-6">
+                <input v-model="newTask.title" class="field md:col-span-6" placeholder="要做什麼（例：回覆主臥冷氣排水管位置）">
+                <select v-model="newTask.caseId" class="field md:col-span-2">
+                    <option value="">未指定案件</option>
+                    <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <input v-model="newTask.owner" class="field md:col-span-1" placeholder="誰">
+                <input v-model="newTask.due" type="date" class="field md:col-span-1">
+                <input v-model="newTask.source" class="field md:col-span-1" placeholder="來源（選填）">
+                <button class="btn bg-slate-900 text-white md:col-span-1">新增</button>
+            </form>
+
+            <p v-if="!taskGroups.length" class="text-slate-500">目前沒有未完成的待辦。</p>
+            <div v-for="g in taskGroups" :key="g.key" class="mb-6">
+                <h3 class="font-bold mb-2" :class="g.tone">{{ g.label }}（{{ g.items.length }}）</h3>
+                <ul class="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                    <li v-for="t in g.items" :key="t.id" class="flex items-start gap-3 p-4">
+                        <input type="checkbox" class="mt-1 w-5 h-5" :checked="t.done" @change="toggleTask(t)">
+                        <div class="flex-1 min-w-0">
+                            <div class="font-medium">{{ t.title }}</div>
+                            <div class="text-xs text-slate-500 mt-1">
+                                {{ caseName(t.caseId) }} · {{ t.owner || '未指派' }} · <span :class="isOverdue(t) ? 'text-red-600 font-semibold' : ''">{{ t.due || '未定期限' }}</span>
+                                <span v-if="t.source"> · {{ t.source }}</span>
+                            </div>
+                        </div>
+                        <button @click="removeTask(t)" class="text-xs text-slate-400 hover:text-red-600">刪除</button>
+                    </li>
+                </ul>
+            </div>
+            <button @click="showDone = !showDone" class="text-sm text-slate-500 underline">{{ showDone ? '隱藏' : '顯示' }}已完成（最近 30 筆）</button>
+            <ul v-if="showDone" class="mt-3 bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                <li v-for="t in doneTasks" :key="t.id" class="flex items-center gap-3 p-3 text-slate-400">
+                    <input type="checkbox" class="w-5 h-5" checked @change="toggleTask(t)">
+                    <span class="line-through flex-1">{{ t.title }}</span>
+                    <span class="text-xs">{{ t.doneAt }}</span>
+                </li>
+            </ul>
+        </section>
+
+        <!-- ================= 議題 ================= -->
+        <section v-else-if="tab === 'issues'">
+            <h2 class="text-xl font-bold mb-1">議題時間軸</h2>
+            <p class="text-sm text-slate-500 mb-4">一件事從提出到結案的經過。紀錄只能新增，不能修改。</p>
+            <form @submit.prevent="addIssue" class="bg-white border border-slate-200 rounded-2xl p-4 grid gap-3 md:grid-cols-3 mb-6">
+                <input v-model="newIssue.title" class="field md:col-span-2" placeholder="議題（例：餐廳吊燈位置變更）">
+                <select v-model="newIssue.caseId" class="field">
+                    <option value="">未指定案件</option>
+                    <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <textarea v-model="newIssue.text" class="field md:col-span-3" rows="2" placeholder="第一筆紀錄（選填）"></textarea>
+                <button class="btn bg-slate-900 text-white md:col-span-3">建立議題</button>
+            </form>
+            <p v-if="!issueList.length" class="text-slate-500">還沒有議題。</p>
+            <div v-for="i in issueList" :key="i.id" class="bg-white border border-slate-200 rounded-2xl mb-3">
+                <button @click="openIssueId = openIssueId === i.id ? '' : i.id" class="w-full text-left p-4 flex justify-between gap-3">
+                    <div>
+                        <div class="font-semibold" :class="i.status === 'closed' ? 'text-slate-400 line-through' : ''">{{ i.title }}</div>
+                        <div class="text-xs text-slate-500 mt-1">{{ caseName(i.caseId) }} · {{ (i.entries || []).length }} 筆紀錄</div>
+                    </div>
+                    <span class="text-xs shrink-0" :class="i.status === 'closed' ? 'text-slate-400' : 'text-amber-600 font-semibold'">{{ i.status === 'closed' ? '已結案' : '進行中' }}</span>
+                </button>
+                <div v-if="openIssueId === i.id" class="px-4 pb-4">
+                    <ol class="border-l-2 border-slate-200 ml-1 pl-4 space-y-3">
+                        <li v-for="(e, idx) in (i.entries || [])" :key="idx">
+                            <div class="text-xs text-slate-400">{{ e.date }} · {{ e.by }}</div>
+                            <div class="text-sm whitespace-pre-line">{{ e.text }}</div>
+                        </li>
+                    </ol>
+                    <div class="flex gap-2 mt-4">
+                        <input v-model="entryText" class="field" placeholder="新增一筆紀錄" @keyup.enter="addEntry(i)">
+                        <button @click="addEntry(i)" class="btn bg-slate-900 text-white shrink-0">加入</button>
+                    </div>
+                    <button @click="setIssueStatus(i, i.status === 'closed' ? 'open' : 'closed')" class="mt-3 text-sm text-slate-500 underline">
+                        {{ i.status === 'closed' ? '重新開啟' : '標記結案' }}
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= 會議 ================= -->
+        <section v-else-if="tab === 'meetings'">
+            <h2 class="text-xl font-bold mb-4">會議決議</h2>
+            <form @submit.prevent="addMeeting" class="bg-white border border-slate-200 rounded-2xl p-4 grid gap-3 md:grid-cols-4 mb-6">
+                <input v-model="newMeeting.date" type="date" class="field">
+                <select v-model="newMeeting.caseId" class="field">
+                    <option value="">未指定案件</option>
+                    <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <input v-model="newMeeting.title" class="field" placeholder="會議名稱（例：業主材料確認）">
+                <input v-model="newMeeting.attendees" class="field" placeholder="出席（選填）">
+                <textarea v-model="newMeeting.decisions" class="field md:col-span-4" rows="4" placeholder="決議，一行一條"></textarea>
+                <button class="btn bg-slate-900 text-white md:col-span-4">儲存會議</button>
+            </form>
+            <p v-if="!meetingList.length" class="text-slate-500">還沒有會議紀錄。</p>
+            <div v-for="m in meetingList" :key="m.id" class="bg-white border border-slate-200 rounded-2xl p-4 mb-3">
+                <div class="font-semibold">{{ m.date }}　{{ m.title }}</div>
+                <div class="text-xs text-slate-500 mt-1">{{ caseName(m.caseId) }}<span v-if="m.attendees"> · 出席：{{ m.attendees }}</span></div>
+                <ol class="list-decimal ml-5 mt-3 space-y-2 text-sm">
+                    <li v-for="(d, idx) in m.decisions" :key="idx">
+                        {{ d }}
+                        <button @click="decisionToTask(m, d)" class="ml-2 text-xs text-blue-600 underline">轉待辦</button>
+                    </li>
+                </ol>
+            </div>
+        </section>
+
+        <!-- ================= 檔案 ================= -->
+        <section v-else-if="tab === 'files'">
+            <h2 class="text-xl font-bold mb-1">檔案版本登記</h2>
+            <p class="text-sm text-slate-500 mb-4">登記圖面、報價單改到第幾版。檔案本身放雲端硬碟，這裡貼連結。</p>
+            <form @submit.prevent="addFile" class="bg-white border border-slate-200 rounded-2xl p-4 grid gap-3 md:grid-cols-4 mb-6">
+                <input v-model="newFile.name" class="field md:col-span-2" placeholder="檔名（例：平面配置圖）">
+                <select v-model="newFile.caseId" class="field">
+                    <option value="">未指定案件</option>
+                    <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <input v-model="newFile.ver" class="field" placeholder="版次">
+                <input v-model="newFile.note" class="field md:col-span-2" placeholder="這版改了什麼">
+                <input v-model="newFile.link" class="field md:col-span-2" placeholder="連結 https://…（選填）">
+                <button class="btn bg-slate-900 text-white md:col-span-4">登記</button>
+            </form>
+            <p v-if="!fileList.length" class="text-slate-500">還沒有登記檔案。</p>
+            <div v-for="f in fileList" :key="f.id" class="bg-white border border-slate-200 rounded-2xl p-4 mb-3">
+                <div class="flex justify-between gap-3">
+                    <div>
+                        <div class="font-semibold">{{ f.name }} <span class="text-slate-500 font-normal">{{ latest(f).ver }}</span></div>
+                        <div class="text-xs text-slate-500 mt-1">{{ caseName(f.caseId) }} · 最新 {{ latest(f).date }}</div>
+                    </div>
+                    <button @click="startVersion(f)" class="text-sm text-blue-600 underline shrink-0">新版本</button>
+                </div>
+                <ul class="mt-3 text-sm space-y-1">
+                    <li v-for="(v, idx) in (f.versions || []).slice().reverse()" :key="idx" class="text-slate-600">
+                        <span class="font-medium">{{ v.ver }}</span> · {{ v.date }}<span v-if="v.note"> · {{ v.note }}</span>
+                        <a v-if="safeLink(v.link)" :href="safeLink(v.link)" target="_blank" rel="noopener" class="ml-1 text-blue-600 underline">開啟</a>
+                    </li>
+                </ul>
+                <form v-if="verForm.fileId === f.id" @submit.prevent="addVersion(f)" class="grid gap-2 md:grid-cols-4 mt-3">
+                    <input v-model="verForm.ver" class="field" placeholder="版次">
+                    <input v-model="verForm.note" class="field md:col-span-2" placeholder="這版改了什麼">
+                    <input v-model="verForm.link" class="field" placeholder="連結（選填）">
+                    <button class="btn bg-slate-900 text-white md:col-span-4">登記新版本</button>
+                </form>
+            </div>
+        </section>
+    </main>
+
+    <!-- 手機底部分頁 -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-5 z-30">
+        <button v-for="t in tabs" :key="t.key" @click="tab = t.key" class="py-3 text-sm font-semibold"
+                :class="tab === t.key ? 'text-slate-900' : 'text-slate-400'">
+            {{ t.label }}<span v-if="t.key === 'tasks' && overdueCount" class="ml-0.5 text-red-500">{{ overdueCount }}</span>
+        </button>
+    </nav>
+</div>
+<script>ChuanhuAuth.gate(['assets/portal.js'], { badgeOffset: 64 });</script>
+</body>
+</html>

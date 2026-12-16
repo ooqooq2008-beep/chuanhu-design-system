@@ -9,7 +9,9 @@
     // ========================================================================
     // Firebase 初始化
     // ========================================================================
-    firebase.initializeApp(window.FIREBASE_CONFIG);
+    if (!firebase.apps.length) {
+        firebase.initializeApp(window.FIREBASE_CONFIG);
+    }
     const db = firebase.firestore();
 
     async function getCloudProjects() {

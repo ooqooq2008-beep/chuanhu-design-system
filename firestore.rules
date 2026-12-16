@@ -1,0 +1,17 @@
+rules_version = '2';
+// 川互設計 Firestore 安全規則
+// 只有下面名單裡的 Email 登入後才能讀寫，其他人（包含沒登入的人）一律拒絕。
+// 上線前把 'your-email@example.com' 換成你自己的登入 Email，有同事再往後加。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isStaff() {
+      return request.auth != null
+        && request.auth.token.email in [
+          'your-email@example.com'
+        ];
+    }
+    match /{document=**} {
+      allow read, write: if isStaff();
+    }
+  }
+}
