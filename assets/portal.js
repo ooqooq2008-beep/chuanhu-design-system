@@ -14,8 +14,10 @@
     const me = () => (firebase.auth().currentUser || {}).email || '';
 
     const PHASES = ['設計中', '報價中', '施工中', '驗收中', '已結案'];
-    const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-    const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+    // 日期一律用本地時間的 YYYY-MM-DD（toISOString 是 UTC，台灣時間會差一天）
+    const ymd = (x) => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+    const today = () => ymd(new Date());
+    const addDays = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return ymd(x); };
     const safeLink = (url) => /^https?:\/\//i.test(url || '') ? url : '';
 
     function listen(collection, target) {
