@@ -47,6 +47,31 @@
 
         <!-- ================= 總覽 ================= -->
         <section v-else-if="tab === 'overview'">
+            <div class="bg-white border border-slate-200 rounded-2xl p-5 mb-8">
+                <div class="flex flex-wrap items-center gap-3 mb-3">
+                    <h2 class="text-xl font-bold">每日重點</h2>
+                    <input v-model="digestDate" type="date" class="border border-slate-200 rounded-lg px-2 h-9 text-sm">
+                    <button @click="copyText(digestText(), '每日重點')" class="text-sm text-blue-600 underline ml-auto">複製全文</button>
+                </div>
+                <p v-if="!digest.cases.length" class="text-sm text-slate-500">這天沒有日誌，也沒有到期或逾期的待辦。</p>
+                <div v-for="c in digest.cases" :key="c.id" class="border-t border-slate-100 py-3">
+                    <div class="flex justify-between gap-3">
+                        <button @click="openCase(c.id, 'logs')" class="font-semibold text-left">{{ c.name }}</button>
+                        <span v-if="c.overdue.length" class="text-xs text-red-600 font-semibold shrink-0">逾期 {{ c.overdue.length }}</span>
+                    </div>
+                    <div v-if="c.log" class="text-sm text-slate-600 mt-1 space-y-0.5">
+                        <div v-if="(c.log.done || []).length">完成：{{ c.log.done.join('、') }}</div>
+                        <div v-if="(c.log.problems || []).length" class="text-amber-700">問題：{{ c.log.problems.join('；') }}</div>
+                        <div v-if="(c.log.plan || []).length">明日：{{ c.log.plan.join('、') }}</div>
+                    </div>
+                    <div v-else class="text-sm text-slate-400 mt-1">這天沒填日誌</div>
+                    <div v-for="t in c.overdue" :key="t.id" class="text-sm text-red-600">逾期：{{ t.title }}（{{ t.owner || '未指派' }}，{{ t.due }}）</div>
+                    <div v-for="t in c.dueToday" :key="t.id" class="text-sm text-slate-900">今天到期：{{ t.title }}（{{ t.owner || '未指派' }}）</div>
+                </div>
+                <div v-if="digest.noLog.length" class="border-t border-slate-100 pt-3 text-sm text-slate-500">施工中但沒日誌：{{ digest.noLog.join('、') }}</div>
+                <div v-if="digest.issues.length" class="text-sm text-slate-500 mt-1">議題有更新：{{ digest.issues.map(i => i.title).join('、') }}</div>
+                <div v-if="digest.meetings.length" class="text-sm text-slate-500 mt-1">會議：{{ digest.meetings.map(m => m.title).join('、') }}</div>
+            </div>
             <h2 class="text-xl font-bold mb-1">各案總覽</h2>
             <p class="text-sm text-slate-500 mb-5">案件來自「工程帳務中心」的案場。逾期多的排前面。</p>
             <p v-if="!overview.length" class="text-slate-500">還沒有案場，請先到工程帳務中心建立。</p>

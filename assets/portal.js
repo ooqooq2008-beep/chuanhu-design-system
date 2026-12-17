@@ -307,6 +307,53 @@
             const cancelEditLog = () => { editingLogId.value = ''; logForm.value = emptyLog(logForm.value.caseId); };
             const logList = computed(() => byCase(logs.value).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 60));
 
+
+            // ---------------- 每日重點 ----------------
+            // 一頁看完：選定日期各案日誌摘要、逾期與當天到期待辦、當天有新紀錄的議題、當天會議
+            const digestDate = ref(today());
+            const digest = computed(() => {
+                const d = digestDate.value || today();
+                const open = tasks.value.filter(t => !t.done);
+                const dayLogs = logs.value.filter(l => l.date === d);
+                const caseIds = new Set([
+                    ...dayLogs.map(l => l.caseId),
+                    ...open.filter(t => t.due && t.due <= d).map(t => t.caseId)
+                ]);
+                const cases = [...caseIds].map(id => {
+                    const log = dayLogs.find(l => l.caseId === id);
+                    return {
+                        id, name: caseName(id), log,
+                        overdue: open.filter(t => t.caseId === id && t.due && t.due < d),
+                        dueToday: open.filter(t => t.caseId === id && t.due === d)
+                    };
+                }).sort((a, b) => b.overdue.length - a.overdue.length || a.name.localeCompare(b.name));
+                return {
+                    d, cases,
+                    noLog: projects.value.filter(p => phaseOf(p.id) === '施工中' && !dayLogs.some(l => l.caseId === p.id)).map(p => p.name),
+                    issues: issues.value.filter(i => (i.entries || []).some(e => e.date === d)),
+                    meetings: meetings.value.filter(m => m.date === d),
+                    overdueTotal: open.filter(t => t.due && t.due < d).length
+                };
+            });
+            const digestText = () => {
+                const g = digest.value, out = ['【每日重點】' + g.d];
+                if (!g.cases.length) out.push('今天沒有日誌，也沒有到期待辦。');
+                g.cases.forEach(c => {
+                    out.push('', '■ ' + c.name);
+                    if (c.log) {
+                        if ((c.log.done || []).length) out.push('完成：' + c.log.done.join('、'));
+                        if ((c.log.problems || []).length) out.push('問題：' + c.log.problems.join('；'));
+                        if ((c.log.plan || []).length) out.push('明日：' + c.log.plan.join('、'));
+                    } else out.push('今天沒填日誌');
+                    c.overdue.forEach(t => out.push('逾期：' + t.title + '（' + (t.owner || '未指派') + '，' + t.due + '）'));
+                    c.dueToday.forEach(t => out.push('今天到期：' + t.title + '（' + (t.owner || '未指派') + '）'));
+                });
+                if (g.noLog.length) out.push('', '施工中但沒日誌：' + g.noLog.join('、'));
+                if (g.issues.length) out.push('', '議題有更新：' + g.issues.map(i => i.title).join('、'));
+                if (g.meetings.length) out.push('', '會議：' + g.meetings.map(m => m.title).join('、'));
+                return out.join('\n');
+            };
+
             const tabs = [
                 { key: 'overview', label: '總覽' },
                 { key: 'logs', label: '日誌' },
@@ -324,7 +371,8 @@
                 newMeeting, addMeeting, decisionToTask, meetingList,
                 newFile, verForm, addFile, startVersion, addVersion, latest, fileList, safeLink,
                 LOG_FIELDS, logForm, editingLogId, openLogId, carryOver, logText, todoText, draftOwnerReport,
-                copyText, copyAiPrompt, saveLog, editLog, cancelEditLog, logList
+                copyText, copyAiPrompt, saveLog, editLog, cancelEditLog, logList,
+                digestDate, digest, digestText
             };
         }
     }).mount('#app');
