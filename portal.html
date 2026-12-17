@@ -78,6 +78,70 @@
             </div>
         </section>
 
+        <!-- ================= 工地日誌 ================= -->
+        <section v-else-if="tab === 'logs'">
+            <h2 class="text-xl font-bold mb-1">工地日誌</h2>
+            <p class="text-sm text-slate-500 mb-4">每天收工填一次。可以先把 LINE 訊息貼給 Claude 整理，再把結果貼進下面各欄。明日待辦存檔後會自動進「待辦」。</p>
+            <form @submit.prevent="saveLog" class="bg-white border border-slate-200 rounded-2xl p-4 grid gap-3 md:grid-cols-3 mb-6">
+                <div v-if="editingLogId" class="md:col-span-3 text-sm text-amber-700">正在編輯舊日誌 <button type="button" @click="cancelEditLog" class="underline ml-2">取消</button></div>
+                <select v-model="logForm.caseId" class="field">
+                    <option value="">選案件</option>
+                    <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <input v-model="logForm.date" type="date" class="field">
+                <input v-model="logForm.weather" class="field" placeholder="天氣（沒寫就是未確認）">
+
+                <details class="md:col-span-3">
+                    <summary class="text-sm font-semibold text-slate-600 cursor-pointer">① 貼 LINE 訊息，複製給 Claude 整理（選用）</summary>
+                    <textarea v-model="logForm.raw" class="field mt-2" rows="5" placeholder="把今天群組訊息整段貼上"></textarea>
+                    <button type="button" @click="copyAiPrompt" class="btn bg-slate-100 mt-2">複製給 Claude 的指令</button>
+                </details>
+
+                <div class="md:col-span-3 text-sm font-semibold text-slate-600">② 工程日誌</div>
+                <label v-for="f in LOG_FIELDS" :key="f.key" class="text-sm font-medium text-slate-600" :class="f.key === 'problems' || f.key === 'photos' ? 'md:col-span-3' : ''">
+                    {{ f.label }}
+                    <textarea v-model="logForm[f.key]" class="field mt-1" rows="2" :placeholder="f.hint"></textarea>
+                </label>
+
+                <div class="md:col-span-3 text-sm font-semibold text-slate-600">③ 明日待辦</div>
+                <div v-if="carryOver.length" class="md:col-span-3 text-sm bg-slate-50 rounded-xl p-3">
+                    <div class="font-semibold mb-1">延續（這案還沒完成的待辦）</div>
+                    <div v-for="t in carryOver" :key="t.id" :class="isOverdue(t) ? 'text-red-600' : 'text-slate-600'">・{{ t.title }}（{{ t.owner || '未指派' }}，{{ t.due || '未定' }}）</div>
+                </div>
+                <textarea v-model="logForm.todos" class="field md:col-span-3" rows="3" placeholder="一行一筆：事項｜誰｜期限（例：進水管打壓｜水電阿明｜明天）"></textarea>
+
+                <div class="md:col-span-3 flex items-center gap-3">
+                    <span class="text-sm font-semibold text-slate-600">④ 業主回報稿</span>
+                    <button type="button" @click="draftOwnerReport" class="text-sm text-blue-600 underline">依上面內容產生草稿</button>
+                </div>
+                <textarea v-model="logForm.ownerReport" class="field md:col-span-3" rows="5" placeholder="LINE 給業主的回報，發之前自己看過"></textarea>
+
+                <button class="btn bg-slate-900 text-white md:col-span-3">{{ editingLogId ? '更新日誌' : '儲存日誌' }}</button>
+            </form>
+
+            <p v-if="!logList.length" class="text-slate-500">還沒有日誌。</p>
+            <div v-for="l in logList" :key="l.id" class="bg-white border border-slate-200 rounded-2xl mb-3">
+                <button @click="openLogId = openLogId === l.id ? '' : l.id" class="w-full text-left p-4 flex justify-between gap-3">
+                    <div>
+                        <div class="font-semibold">{{ l.date }}　{{ caseName(l.caseId) }}</div>
+                        <div class="text-xs text-slate-500 mt-1">完成 {{ (l.done || []).length }} 項 · 問題 {{ (l.problems || []).length }} · 待辦 {{ (l.todos || []).length }}</div>
+                    </div>
+                    <span class="text-xs text-slate-400 shrink-0">{{ openLogId === l.id ? '收合' : '展開' }}</span>
+                </button>
+                <div v-if="openLogId === l.id" class="px-4 pb-4">
+                    <pre class="text-sm whitespace-pre-wrap bg-slate-50 rounded-xl p-3 font-sans">{{ logText(l) }}</pre>
+                    <pre v-if="l.ownerReport" class="text-sm whitespace-pre-wrap bg-emerald-50 rounded-xl p-3 mt-2 font-sans">{{ l.ownerReport }}</pre>
+                    <pre class="text-sm whitespace-pre-wrap bg-slate-50 rounded-xl p-3 mt-2 font-sans">{{ todoText(l) }}</pre>
+                    <div class="flex flex-wrap gap-3 mt-3 text-sm">
+                        <button @click="copyText(logText(l), '工程日誌')" class="text-blue-600 underline">複製日誌</button>
+                        <button v-if="l.ownerReport" @click="copyText(l.ownerReport, '業主回報稿')" class="text-blue-600 underline">複製業主回報</button>
+                        <button @click="copyText(todoText(l), '明日待辦')" class="text-blue-600 underline">複製待辦</button>
+                        <button @click="editLog(l)" class="text-slate-500 underline">編輯</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
         <!-- ================= 待辦 ================= -->
         <section v-else-if="tab === 'tasks'">
             <h2 class="text-xl font-bold mb-4">跨案待辦</h2>
@@ -228,8 +292,8 @@
     </main>
 
     <!-- 手機底部分頁 -->
-    <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-5 z-30">
-        <button v-for="t in tabs" :key="t.key" @click="tab = t.key" class="py-3 text-sm font-semibold"
+    <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 grid grid-cols-6 z-30">
+        <button v-for="t in tabs" :key="t.key" @click="tab = t.key" class="py-3 text-xs font-semibold"
                 :class="tab === t.key ? 'text-slate-900' : 'text-slate-400'">
             {{ t.label }}<span v-if="t.key === 'tasks' && overdueCount" class="ml-0.5 text-red-500">{{ overdueCount }}</span>
         </button>

@@ -38,6 +38,7 @@
             const issues = ref([]);
             const meetings = ref([]);
             const files = ref([]);
+            const logs = ref([]);
 
             onMounted(async () => {
                 try {
@@ -51,6 +52,7 @@
                 listen('portal_issues', issues);
                 listen('portal_meetings', meetings);
                 listen('portal_files', files);
+                listen('portal_logs', logs);
                 loading.value = false;
             });
 
@@ -190,8 +192,124 @@
             const latest = (f) => (f.versions || []).slice(-1)[0] || {};
             const fileList = computed(() => byCase(files.value).slice().sort((a, b) => (latest(b).date || '').localeCompare(latest(a).date || '')));
 
+
+            // ---------------- 工地日誌 ----------------
+            // 格式照「現場監工系統」交接的三份產出：工程日誌／業主回報稿／明日待辦
+            const LOG_FIELDS = [
+                { key: 'crew', label: '今日出工', hint: '一行一筆：工種／人數／廠商' },
+                { key: 'done', label: '今日完成', hint: '一行一筆：（工種）項目，位置' },
+                { key: 'doing', label: '進行中', hint: '一行一筆：（工種）項目，目前狀況' },
+                { key: 'problems', label: '問題與處理', hint: '問題｜原因｜處理方式｜誰負責' },
+                { key: 'materials', label: '材料進場', hint: '一行一筆' },
+                { key: 'changes', label: '變更與業主交辦', hint: '一行一筆' },
+                { key: 'photos', label: '照片對照', hint: '照片 1 → 位置／工種／說明' },
+                { key: 'plan', label: '明日預定', hint: '一行一筆' }
+            ];
+            const emptyLog = (caseId) => {
+                const o = { caseId: caseId || '', date: today(), weather: '', raw: '', todos: '', ownerReport: '' };
+                LOG_FIELDS.forEach(f => { o[f.key] = ''; });
+                return o;
+            };
+            const logForm = ref(emptyLog());
+            const editingLogId = ref('');
+            const openLogId = ref('');
+            const lines = (txt) => (txt || '').split('\n').map(x => x.trim()).filter(Boolean);
+            const toDue = (txt) => {
+                const t = (txt || '').trim();
+                let m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+                if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
+                m = t.match(/^(\d{1,2})[/.](\d{1,2})$/);
+                if (m) return today().slice(0, 4) + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0');
+                if (t === '明天') return addDays(today(), 1);
+                if (t === '今天') return today();
+                return '';
+            };
+            // 明日待辦一行：事項｜誰｜期限（誰、期限可省略）
+            const parseTodos = (txt) => lines(txt).map(l => {
+                const [title, owner, due] = l.split(/[｜|]/).map(x => (x || '').trim());
+                return { title, owner: owner || '', due: toDue(due), dueText: due || '' };
+            }).filter(t => t.title);
+
+            // 同案未完成的待辦＝「延續」
+            const carryOver = computed(() => logForm.value.caseId
+                ? tasks.value.filter(t => t.caseId === logForm.value.caseId && !t.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'))
+                : []);
+
+            const logText = (l) => {
+                const out = ['【工程日誌】', '案名：' + caseName(l.caseId), '日期：' + l.date + '　　天氣：' + (l.weather || '未確認')];
+                LOG_FIELDS.forEach(f => {
+                    const arr = Array.isArray(l[f.key]) ? l[f.key] : lines(l[f.key]);
+                    out.push(f.label + '：' + (arr.length ? '' : '無'));
+                    arr.forEach(x => out.push('- ' + x));
+                });
+                return out.join('\n');
+            };
+            const todoText = (l) => {
+                const arr = Array.isArray(l.todos) ? l.todos : parseTodos(l.todos);
+                if (!arr.length) return '【明日待辦】無';
+                return ['【明日待辦】', '| 事項 | 誰 | 期限 |', '|---|---|---|']
+                    .concat(arr.map(t => '| ' + t.title + ' | ' + (t.owner || '未定') + ' | ' + (t.due || t.dueText || '未定') + ' |')).join('\n');
+            };
+            // 業主回報稿草稿：今天完成 → 明天要做 → 需要業主確認（不放內部問題）
+            const draftOwnerReport = () => {
+                const l = logForm.value;
+                const strip = (x) => x.replace(/^（[^）]*）/, '').trim();
+                const done = lines(l.done).map(strip), plan = lines(l.plan).map(strip), ch = lines(l.changes);
+                const out = ['您好，跟您回報今天的進度：'];
+                out.push(done.length ? '今天完成：' + done.join('、') + '。' : '今天現場持續施工中。');
+                if (lines(l.doing).length) out.push('進行中：' + lines(l.doing).map(strip).join('、') + '。');
+                if (plan.length) out.push('明天預計：' + plan.join('、') + '。');
+                if (ch.length) out.push('需要跟您確認：' + ch.join('；') + '。');
+                const n = lines(l.photos).length;
+                out.push(n ? '今天的照片另外附上 ' + n + ' 張。' : '今天的照片另外附上。');
+                l.ownerReport = out.join('\n');
+            };
+            // 把當天 LINE 原文＋工地祕書指示一起複製，貼給 Claude 產出三份
+            const AI_PROMPT = '你是川互 studio 的工地祕書。下面是今天 LINE 群組的訊息，請產出【一、工程日誌】【二、業主回報稿（LINE 用，5–8 行，不寫內部問題）】【三、明日待辦（事項｜誰｜期限，一行一筆）】三份，繁體中文、台灣工地用語。只寫訊息裡看得到的事，看不出來寫「未確認」，業主姓名地址用案名代替。最後一行列出可能漏回的訊息。';
+            const copyText = async (txt, what) => {
+                try { await navigator.clipboard.writeText(txt); alert('已複製' + (what || '')); }
+                catch (e) { prompt('請手動複製：', txt); }
+            };
+            const copyAiPrompt = () => copyText(AI_PROMPT + '\n\n案名：' + caseName(logForm.value.caseId) + '　日期：' + logForm.value.date + '\n\n' + (logForm.value.raw || '（貼上 LINE 訊息）'), '給 Claude 的指令');
+
+            const saveLog = async () => {
+                const l = logForm.value;
+                if (!l.caseId) { alert('請先選案件'); return; }
+                const data = { caseId: l.caseId, date: l.date || today(), weather: l.weather.trim(), raw: l.raw, ownerReport: l.ownerReport.trim(), todos: parseTodos(l.todos), updatedAt: FieldValue.serverTimestamp(), updatedBy: me() };
+                LOG_FIELDS.forEach(f => { data[f.key] = lines(l[f.key]); });
+                const isNew = !editingLogId.value;
+                if (isNew) {
+                    data.createdAt = FieldValue.serverTimestamp();
+                    await db.collection('portal_logs').add(data);
+                } else {
+                    await db.collection('portal_logs').doc(editingLogId.value).update(data);
+                }
+                // 新日誌的明日待辦自動加進跨案待辦（編輯舊日誌不重複加）
+                if (isNew && data.todos.length) {
+                    const batch = db.batch();
+                    data.todos.forEach(t => batch.set(db.collection('portal_tasks').doc(), {
+                        title: t.title, caseId: l.caseId, owner: t.owner, due: t.due, source: '工地日誌 ' + data.date,
+                        done: false, createdAt: FieldValue.serverTimestamp(), createdBy: me()
+                    }));
+                    await batch.commit();
+                }
+                alert(isNew ? '日誌已儲存' + (data.todos.length ? '，' + data.todos.length + ' 筆待辦已加入跨案待辦' : '') : '日誌已更新');
+                editingLogId.value = '';
+                logForm.value = emptyLog(l.caseId);
+            };
+            const editLog = (l) => {
+                const o = emptyLog(l.caseId);
+                o.date = l.date; o.weather = l.weather || ''; o.raw = l.raw || ''; o.ownerReport = l.ownerReport || '';
+                LOG_FIELDS.forEach(f => { o[f.key] = (l[f.key] || []).join('\n'); });
+                o.todos = (l.todos || []).map(t => [t.title, t.owner, t.due || t.dueText].join('｜')).join('\n');
+                logForm.value = o; editingLogId.value = l.id; window.scrollTo(0, 0);
+            };
+            const cancelEditLog = () => { editingLogId.value = ''; logForm.value = emptyLog(logForm.value.caseId); };
+            const logList = computed(() => byCase(logs.value).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 60));
+
             const tabs = [
                 { key: 'overview', label: '總覽' },
+                { key: 'logs', label: '日誌' },
                 { key: 'tasks', label: '待辦' },
                 { key: 'issues', label: '議題' },
                 { key: 'meetings', label: '會議' },
@@ -204,7 +322,9 @@
                 newTask, addTask, toggleTask, removeTask, taskGroups, doneTasks, showDone, overdueCount,
                 newIssue, addIssue, openIssueId, entryText, addEntry, setIssueStatus, issueList,
                 newMeeting, addMeeting, decisionToTask, meetingList,
-                newFile, verForm, addFile, startVersion, addVersion, latest, fileList, safeLink
+                newFile, verForm, addFile, startVersion, addVersion, latest, fileList, safeLink,
+                LOG_FIELDS, logForm, editingLogId, openLogId, carryOver, logText, todoText, draftOwnerReport,
+                copyText, copyAiPrompt, saveLog, editLog, cancelEditLog, logList
             };
         }
     }).mount('#app');
