@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>川互設計 - 報價工項整理</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="assets/firebase-config.js"></script>
+    <script src="assets/auth.js"></script>
+    <script src="assets/config.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        body { font-family: 'Inter', 'Noto Sans TC', sans-serif; background: #f8fafc; }
+        [v-cloak] { display: none; }
+        .field { padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; background: #fff; }
+    </style>
+</head>
+<body class="text-slate-800 antialiased">
+<div id="app" v-cloak class="min-h-screen pb-16">
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 h-14 flex items-center gap-3">
+            <a href="index.html" class="text-slate-400 hover:text-slate-700 text-sm">← 入口</a>
+            <h1 class="font-bold text-lg">報價工項整理</h1>
+            <button @click="exportCsv" class="ml-auto text-sm px-3 py-1.5 rounded-lg bg-slate-900 text-white">匯出工項清單 CSV</button>
+        </div>
+    </header>
+    <main class="max-w-6xl mx-auto px-4 py-6">
+        <p class="text-sm text-slate-500 mb-4">
+            從你所有已存的報價單整理出每個類別用過的工項、單位和成本範圍。<b>只讀取，不會改到任何報價單。</b>
+            標「單位不一致」或「寫法不同」的，挑一個標準寫法存起來（＝工項標準清單），之後報價就照這份。
+        </p>
+        <p v-if="loading" class="text-slate-500">讀取中…</p>
+        <template v-else>
+            <div class="flex flex-wrap gap-3 mb-5 items-center">
+                <select v-model="catFilter" class="field">
+                    <option value="">全部類別（{{ groups.length }} 個工項）</option>
+                    <option v-for="(c, i) in categories" :key="i" :value="String(i)">{{ c }}</option>
+                </select>
+                <input v-model="q" class="field flex-1 min-w-[160px]" placeholder="搜尋工項">
+                <label class="text-sm flex items-center gap-1"><input type="checkbox" v-model="onlyIssues"> 只看要核對的（{{ issueCount }}）</label>
+            </div>
+            <p class="text-xs text-slate-400 mb-3">共讀到 {{ projectCount }} 份報價單、{{ rowCount }} 筆工項。</p>
+
+            <div v-for="sec in sections" :key="sec.cat" class="mb-8">
+                <h2 class="font-bold mb-2">{{ sec.label }}（{{ sec.items.length }}）</h2>
+                <div class="bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+                    <table class="w-full text-sm">
+                        <thead class="text-left text-slate-500 bg-slate-50">
+                            <tr><th class="p-3">工項</th><th class="p-3">單位</th><th class="p-3 text-right">次數</th><th class="p-3 text-right">成本（最低／中位／最高）</th><th class="p-3">最近用在</th><th class="p-3">標準寫法</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <tr v-for="g in sec.items" :key="g.key" class="align-top">
+                                <td class="p-3">
+                                    <div class="font-medium">{{ g.names[0].v }}</div>
+                                    <div v-if="g.names.length > 1" class="text-xs text-amber-700 mt-1">寫法不同：{{ g.names.map(n => n.v + '×' + n.n).join('、') }}</div>
+                                </td>
+                                <td class="p-3">
+                                    <span :class="g.units.length > 1 ? 'text-amber-700 font-semibold' : ''">{{ g.units.map(u => u.v + (g.units.length > 1 ? '×' + u.n : '')).join('、') }}</span>
+                                    <div v-if="g.units.length > 1" class="text-xs text-amber-700">單位不一致</div>
+                                </td>
+                                <td class="p-3 text-right">{{ g.count }}</td>
+                                <td class="p-3 text-right whitespace-nowrap">{{ money(g.min) }}／{{ money(g.median) }}／{{ money(g.max) }}</td>
+                                <td class="p-3 text-xs text-slate-500">{{ g.lastProject }}<br>{{ g.lastDate }}</td>
+                                <td class="p-3 min-w-[220px]">
+                                    <div v-if="std[g.key]" class="text-xs text-emerald-700 mb-1">已存：{{ std[g.key].name }}／{{ std[g.key].unit }}</div>
+                                    <div class="flex gap-1">
+                                        <input v-model="draft[g.key].name" class="field w-28 text-sm">
+                                        <input v-model="draft[g.key].unit" class="field w-14 text-sm">
+                                        <button @click="saveStd(g)" class="text-xs px-2 rounded-lg bg-slate-100">存</button>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <p v-if="!sections.length" class="text-slate-500">沒有符合的工項。</p>
+        </template>
+    </main>
+</div>
+<script>ChuanhuAuth.gate(['assets/items.js']);</script>
+</body>
+</html>
