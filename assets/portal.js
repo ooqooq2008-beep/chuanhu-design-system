@@ -97,6 +97,15 @@
                 newTask.value = { title: '', caseId: t.caseId, owner: '', due: '', source: '' };
             };
             const toggleTask = (t) => db.collection('portal_tasks').doc(t.id).update({ done: !t.done, doneAt: !t.done ? today() : '', doneBy: me() });
+            const editTaskId = ref('');
+            const taskEdit = ref({ title: '', owner: '', due: '', caseId: '' });
+            const startEditTask = (t) => { editTaskId.value = t.id; taskEdit.value = { title: t.title || '', owner: t.owner || '', due: t.due || '', caseId: t.caseId || '' }; };
+            const saveTask = async (t) => {
+                const e = taskEdit.value;
+                if (!e.title.trim()) return;
+                await db.collection('portal_tasks').doc(t.id).update({ title: e.title.trim(), owner: e.owner.trim(), due: e.due, caseId: e.caseId, updatedAt: FieldValue.serverTimestamp(), updatedBy: me() });
+                editTaskId.value = '';
+            };
             const removeTask = (t) => { if (confirm('刪除待辦「' + t.title + '」？')) db.collection('portal_tasks').doc(t.id).delete(); };
             const taskGroups = computed(() => {
                 const list = byCase(tasks.value).filter(t => !t.done).sort((a, b) => (a.due || '9999').localeCompare(b.due || '9999'));
@@ -214,20 +223,22 @@
             const editingLogId = ref('');
             const openLogId = ref('');
             const lines = (txt) => (txt || '').split('\n').map(x => x.trim()).filter(Boolean);
-            const toDue = (txt) => {
+            const toDue = (txt, base) => {
+                const b = base || today();
                 const t = (txt || '').trim();
                 let m = t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
                 if (m) return m[1] + '-' + m[2].padStart(2, '0') + '-' + m[3].padStart(2, '0');
                 m = t.match(/^(\d{1,2})[/.](\d{1,2})$/);
-                if (m) return today().slice(0, 4) + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0');
-                if (t === '明天') return addDays(today(), 1);
-                if (t === '今天') return today();
+                if (m) return b.slice(0, 4) + '-' + m[1].padStart(2, '0') + '-' + m[2].padStart(2, '0');
+                if (t === '明天') return addDays(b, 1);
+                if (t === '後天') return addDays(b, 2);
+                if (t === '今天') return b;
                 return '';
             };
-            // 明日待辦一行：事項｜誰｜期限（誰、期限可省略）
-            const parseTodos = (txt) => lines(txt).map(l => {
+            // 明日待辦一行：事項｜誰｜期限（誰、期限可省略；「明天」以日誌日期起算）
+            const parseTodos = (txt, base) => lines(txt).map(l => {
                 const [title, owner, due] = l.split(/[｜|]/).map(x => (x || '').trim());
-                return { title, owner: owner || '', due: toDue(due), dueText: due || '' };
+                return { title, owner: owner || '', due: toDue(due, base), dueText: due || '' };
             }).filter(t => t.title);
 
             // 同案未完成的待辦＝「延續」
@@ -275,9 +286,11 @@
             const saveLog = async () => {
                 const l = logForm.value;
                 if (!l.caseId) { alert('請先選案件'); return; }
-                const data = { caseId: l.caseId, date: l.date || today(), weather: l.weather.trim(), raw: l.raw, ownerReport: l.ownerReport.trim(), todos: parseTodos(l.todos), updatedAt: FieldValue.serverTimestamp(), updatedBy: me() };
+                const data = { caseId: l.caseId, date: l.date || today(), weather: l.weather.trim(), raw: l.raw, ownerReport: l.ownerReport.trim(), todos: parseTodos(l.todos, l.date || today()), updatedAt: FieldValue.serverTimestamp(), updatedBy: me() };
                 LOG_FIELDS.forEach(f => { data[f.key] = lines(l[f.key]); });
                 const isNew = !editingLogId.value;
+                if (isNew && logs.value.some(x => x.caseId === l.caseId && x.date === data.date)
+                    && !confirm(caseName(l.caseId) + ' ' + data.date + ' 已經有一份日誌，還要再存一份嗎？（要改舊的請按取消，到下面按「編輯」）')) return;
                 if (isNew) {
                     data.createdAt = FieldValue.serverTimestamp();
                     await db.collection('portal_logs').add(data);
@@ -303,6 +316,9 @@
                 LOG_FIELDS.forEach(f => { o[f.key] = (l[f.key] || []).join('\n'); });
                 o.todos = (l.todos || []).map(t => [t.title, t.owner, t.due || t.dueText].join('｜')).join('\n');
                 logForm.value = o; editingLogId.value = l.id; window.scrollTo(0, 0);
+            };
+            const removeLog = (l) => {
+                if (confirm('刪除 ' + l.date + ' ' + caseName(l.caseId) + ' 的日誌？（已加進待辦的項目不會一起刪）')) db.collection('portal_logs').doc(l.id).delete();
             };
             const cancelEditLog = () => { editingLogId.value = ''; logForm.value = emptyLog(logForm.value.caseId); };
             const logList = computed(() => byCase(logs.value).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 60));
@@ -371,7 +387,8 @@
                 newMeeting, addMeeting, decisionToTask, meetingList,
                 newFile, verForm, addFile, startVersion, addVersion, latest, fileList, safeLink,
                 LOG_FIELDS, logForm, editingLogId, openLogId, carryOver, logText, todoText, draftOwnerReport,
-                copyText, copyAiPrompt, saveLog, editLog, cancelEditLog, logList,
+                copyText, copyAiPrompt, saveLog, editLog, removeLog, cancelEditLog, logList,
+                editTaskId, taskEdit, startEditTask, saveTask,
                 digestDate, digest, digestText
             };
         }

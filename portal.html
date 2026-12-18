@@ -162,6 +162,7 @@
                         <button v-if="l.ownerReport" @click="copyText(l.ownerReport, '業主回報稿')" class="text-blue-600 underline">複製業主回報</button>
                         <button @click="copyText(todoText(l), '明日待辦')" class="text-blue-600 underline">複製待辦</button>
                         <button @click="editLog(l)" class="text-slate-500 underline">編輯</button>
+                        <button @click="removeLog(l)" class="text-slate-400 underline hover:text-red-600">刪除</button>
                     </div>
                 </div>
             </div>
@@ -188,14 +189,30 @@
                 <ul class="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
                     <li v-for="t in g.items" :key="t.id" class="flex items-start gap-3 p-4">
                         <input type="checkbox" class="mt-1 w-5 h-5" :checked="t.done" @change="toggleTask(t)">
-                        <div class="flex-1 min-w-0">
+                        <form v-if="editTaskId === t.id" @submit.prevent="saveTask(t)" class="flex-1 grid gap-2 md:grid-cols-4">
+                            <input v-model="taskEdit.title" class="field md:col-span-4">
+                            <select v-model="taskEdit.caseId" class="field">
+                                <option value="">未指定案件</option>
+                                <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                            </select>
+                            <input v-model="taskEdit.owner" class="field" placeholder="誰">
+                            <input v-model="taskEdit.due" type="date" class="field">
+                            <div class="flex gap-2">
+                                <button class="btn bg-slate-900 text-white">儲存</button>
+                                <button type="button" @click="editTaskId = ''" class="btn bg-slate-100">取消</button>
+                            </div>
+                        </form>
+                        <div v-else class="flex-1 min-w-0">
                             <div class="font-medium">{{ t.title }}</div>
                             <div class="text-xs text-slate-500 mt-1">
                                 {{ caseName(t.caseId) }} · {{ t.owner || '未指派' }} · <span :class="isOverdue(t) ? 'text-red-600 font-semibold' : ''">{{ t.due || '未定期限' }}</span>
                                 <span v-if="t.source"> · {{ t.source }}</span>
                             </div>
                         </div>
-                        <button @click="removeTask(t)" class="text-xs text-slate-400 hover:text-red-600">刪除</button>
+                        <div v-if="editTaskId !== t.id" class="flex flex-col gap-1 items-end shrink-0">
+                            <button @click="startEditTask(t)" class="text-xs text-slate-500 hover:text-slate-900">修改</button>
+                            <button @click="removeTask(t)" class="text-xs text-slate-400 hover:text-red-600">刪除</button>
+                        </div>
                     </li>
                 </ul>
             </div>
