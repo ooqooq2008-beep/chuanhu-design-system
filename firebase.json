@@ -1,0 +1,9 @@
+{
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "line-assistant",
+      "ignore": ["node_modules", "test", ".env*"]
+    }
+  ]
+}

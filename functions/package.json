@@ -1,0 +1,15 @@
+{
+  "name": "chuanhu-line-assistant",
+  "private": true,
+  "description": "川互小幫手：LINE 交辦助理（Firebase Cloud Functions）",
+  "main": "index.js",
+  "engines": { "node": "22" },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
+    "firebase-admin": "^14.7.0",
+    "firebase-functions": "^7.4.1"
+  }
+}
