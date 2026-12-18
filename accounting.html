@@ -11,8 +11,10 @@
 
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
 
     <script src="assets/firebase-config.js"></script>
+    <script src="assets/auth.js"></script>
 </head>
 <body class="p-0 m-0 text-slate-800 antialiased">
     <div id="app" v-cloak class="min-h-screen flex flex-col">
@@ -695,6 +697,6 @@
         </div>
     </div>
 
-    <script src="assets/accounting.js"></script>
+    <script>ChuanhuAuth.gate(['assets/accounting.js']);</script>
 </body>
 </html>

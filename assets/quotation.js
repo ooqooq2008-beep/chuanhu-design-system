@@ -9,8 +9,15 @@
     // ========================================================================
     // Firebase 初始化
     // ========================================================================
-    firebase.initializeApp(window.FIREBASE_CONFIG);
+    if (!firebase.apps.length) {
+        firebase.initializeApp(window.FIREBASE_CONFIG);
+    }
     const db = firebase.firestore();
+
+    // 把資料放進 innerHTML 前先轉義，避免工項名稱裡的 < > 弄壞畫面
+    function escapeHtml(v) {
+        return String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
 
     async function getCloudProjects() {
         const snapshot = await db.collection("projects").get();
@@ -33,6 +40,7 @@
     const state = {
         currentDocId: null,
         pastProjectsDB: [],
+        stdItems: [],
         isInternalVisible: true,
         currentPasteTbody: null,
         isDirty: false
@@ -421,6 +429,14 @@
                     });
                 }
             });
+            // 工項標準清單（報價工項整理頁存的），自動完成時優先列出；讀不到不影響報價
+            try {
+                const stdSnap = await db.collection('quote_items').get();
+                state.stdItems = [];
+                stdSnap.forEach(doc => state.stdItems.push(doc.data()));
+            } catch (e) {
+                console.warn('讀取工項標準清單失敗：', e);
+            }
         } catch (error) {
             console.error("載入資料失敗:", error);
             grid.innerHTML = '<p style="color: red;">載入資料失敗，請確認您的網路連線或 Firebase 權限設定。</p>';
@@ -1070,16 +1086,32 @@
                 if (!seen.has(key)) { seen.add(key); uniqueMatches.push(match); }
             });
 
-            if (uniqueMatches.length === 0) return;
+            const stdMatches = state.stdItems.filter(s => s.name && (s.name.includes(val) || (s.aliases || []).some(a => a.includes(val)))).slice(0, 8);
+            if (uniqueMatches.length === 0 && stdMatches.length === 0) return;
             const list = document.createElement("div");
             list.setAttribute("class", "autocomplete-list");
             e.target.parentNode.appendChild(list);
+
+            stdMatches.forEach(std => {
+                const itemDiv = document.createElement("div");
+                itemDiv.setAttribute("class", "autocomplete-item");
+                itemDiv.innerHTML = `<strong>${escapeHtml(std.name)}</strong>（${escapeHtml(std.unit || '式')}）<br><small>✅ 標準工項｜${escapeHtml(std.category || '')}</small>`;
+                itemDiv.addEventListener("click", () => {
+                    const row = e.target.closest('tr');
+                    row.querySelector('.item-name').value = std.name;
+                    row.querySelector('.unit').value = std.unit || '式';
+                    closeAllLists();
+                    updateRowCalculations(row);
+                    calculateGrandTotals();
+                });
+                list.appendChild(itemDiv);
+            });
 
             uniqueMatches.forEach(match => {
                 const itemDiv = document.createElement("div");
                 itemDiv.setAttribute("class", "autocomplete-item");
                 const dateDisplay = match.date || '無日期';
-                itemDiv.innerHTML = `<strong>${match.item}</strong><br><small>📁 <span class="highlight-project">${match.name}</span> (${dateDisplay}) ｜ 成本：${match.cost} / 成數：${match.margin}</small>`;
+                itemDiv.innerHTML = `<strong>${escapeHtml(match.item)}</strong><br><small>📁 <span class="highlight-project">${escapeHtml(match.name)}</span> (${escapeHtml(dateDisplay)}) ｜ 成本：${escapeHtml(match.cost)} / 成數：${escapeHtml(match.margin)}</small>`;
                 itemDiv.addEventListener("click", () => {
                     const row = e.target.closest('tr');
                     row.querySelector('.item-name').value = match.item;
