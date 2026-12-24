@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>川互設計 - 工地照片歸檔</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+    <link rel="stylesheet" href="assets/photos.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="assets/config.js"></script>
+    <script src="assets/photo-core.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+    <div class="top"><div class="wrap">
+        <a href="index.html">← 入口</a>
+        <h1>工地照片歸檔</h1>
+    </div></div>
+
+    <!-- ================= 業主 PDF 預覽 ================= -->
+    <div v-if="preview" class="wrap">
+        <div class="tools row">
+            <button class="btn" @click="closePreview">← 回去修改</button>
+            <button class="btn main" :disabled="!!busy" @click="printPdf">存成 PDF</button>
+            <label><input type="checkbox" v-model="useMark" @change="togglePreviewMark"> 照片加浮水印</label>
+            <span class="sub" style="margin:0">列印視窗的目的地選「另存為 PDF」。內部問題、待辦不會出現在這份。</span>
+        </div>
+        <article class="sheet">
+            <header>
+                <div><div class="kind">工程進度回報</div><h1>{{ preview.name }}</h1></div>
+                <div class="meta"><b>{{ COMPANY }}</b><br>{{ preview.date }}</div>
+            </header>
+            <p v-if="preview.report" class="report">{{ preview.report }}</p>
+            <div class="shots">
+                <figure v-for="x in preview.items" :key="x.id">
+                    <img :src="x.src" :alt="x.title || '工地照片'">
+                    <figcaption><b v-if="x.title">{{ x.title }}</b>{{ x.note }}</figcaption>
+                </figure>
+            </div>
+        </article>
+    </div>
+
+    <main v-show="!preview" class="wrap screen">
+        <h2>1. 案件</h2>
+        <p class="sub">第一次把有定位的照片指定到某案，就會記住那個工地的位置，之後附近 {{ RADIUS }} 公尺內拍的自動歸過去。</p>
+        <div class="box">
+            <ul v-if="cases.length" class="cases">
+                <li v-for="c in cases" :key="c.id">
+                    <b>{{ c.name }}</b>
+                    <span>{{ c.gps ? '已記住位置' : '還沒有位置' }}</span>
+                    <button v-if="c.gps" class="link" @click="forgetPlace(c)">清除位置</button>
+                    <button class="link" @click="removeCase(c)">移除</button>
+                </li>
+            </ul>
+            <form class="row" @submit.prevent="addCase">
+                <input v-model="newCase" class="field" aria-label="新案名" placeholder="新增案名（例：板橋 A 宅）">
+                <button class="btn">新增案件</button>
+            </form>
+        </div>
+
+        <h2>2. 照片</h2>
+        <p class="sub">照片只在這台電腦處理，不會上傳。從 LINE 存下來的照片多半沒有拍攝時間和定位，要自己選案件。</p>
+        <div class="row">
+            <input v-model="by" class="field" aria-label="拍攝者" placeholder="拍攝者（印在浮水印上，可不填）">
+            <select v-model="batchCase" class="field" aria-label="沒有定位的照片歸到">
+                <option value="">沒有定位的照片：我自己選</option>
+                <option v-for="c in cases" :key="c.id" :value="c.id">沒有定位的都歸到「{{ c.name }}」</option>
+            </select>
+        </div>
+        <label class="drop" :class="{ on: dragging }" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop">
+            <input type="file" accept="image/*,.heic,.heif" multiple @change="onPick">
+            <b>選照片，或把照片拖進來</b>可以一次丟好幾案、好幾天的
+        </label>
+
+        <section v-for="g in [{ key: 'none', photos: unsorted }, ...groups].filter(x => x.photos.length)" :key="g.key" class="box">
+            <div class="row">
+                <h2 style="flex:1 1 200px">{{ g.key === 'none' ? '還沒分案（' + g.photos.length + '）' : caseName(g.caseId) + '　' + g.date + '（' + g.photos.length + ' 張）' }}</h2>
+                <button class="link" @click="pickGroup(g.photos)">全選／取消</button>
+            </div>
+            <div class="grid">
+                <div v-for="(p, i) in g.photos" :key="p.id" class="card" :class="{ picked: p.picked }">
+                    <div class="pic">
+                        <img v-if="p.readable" :src="p.thumb" :alt="p.name">
+                        <span v-else>這個瀏覽器打不開 {{ p.name }}<br>只會歸檔原圖</span>
+                        <span v-if="g.key !== 'none'" class="no">{{ i + 1 }}</span>
+                        <label class="pick"><input type="checkbox" v-model="p.picked" :aria-label="'選取 ' + p.name"></label>
+                    </div>
+                    <div class="body">
+                        <select class="field wide" :value="p.caseId" @change="assign(p, $event.target.value)" aria-label="案件">
+                            <option value="">選案件</option>
+                            <option v-for="c in cases" :key="c.id" :value="c.id">{{ c.name }}</option>
+                        </select>
+                        <div v-if="p.ambiguous" class="warn wide">附近不只一個工地，請確認案件</div>
+                        <input type="date" class="field" v-model="p.date" aria-label="日期">
+                        <input type="time" class="field" :value="p.time" @change="setTime(p, $event.target.value)" aria-label="時間">
+                        <div v-if="p.timeFrom === '未確認'" class="warn wide">照片沒有拍攝時間，日期是檔案日期，請確認</div>
+                        <input class="field" v-model="p.place" list="places" placeholder="位置" aria-label="位置">
+                        <input class="field" v-model="p.trade" list="trades" placeholder="工種" aria-label="工種">
+                        <input class="field wide" v-model="p.note" placeholder="說明" aria-label="說明">
+                        <div class="foot wide">
+                            <label><input type="checkbox" v-model="p.forOwner" :disabled="!p.readable"> 給業主看</label>
+                            <button class="link" @click="removePhoto(p)">拿掉</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <template v-if="g.key !== 'none' && logs[g.key]">
+                <details>
+                    <summary>讓 Claude 幫忙寫（選用）</summary>
+                    <p class="sub">先歸檔，再把指令和「浮水印」資料夾的照片一起貼給 Claude，回覆整段貼回來就會填好。</p>
+                    <textarea v-model="logs[g.key].raw" class="field" rows="4" aria-label="LINE 訊息" placeholder="把今天的 LINE 群組訊息貼在這裡"></textarea>
+                    <p><button class="btn" @click="copyPrompt(g)">複製給 Claude 的指令</button></p>
+                    <textarea v-model="reply[g.key]" class="field" rows="4" aria-label="Claude 的回覆" placeholder="把 Claude 的回覆貼在這裡"></textarea>
+                    <p><button class="btn" :disabled="!reply[g.key]" @click="applyReply(g)">填進日誌</button></p>
+                </details>
+                <details open>
+                    <summary>工程日誌</summary>
+                    <div class="logform">
+                        <label>天氣<input v-model="logs[g.key].weather" class="field" placeholder="沒寫就是未確認"></label>
+                        <label v-for="f in LOG_FIELDS" :key="f.key">{{ f.label }}<textarea v-model="logs[g.key][f.key]" class="field" rows="2" :placeholder="f.hint"></textarea></label>
+                        <label class="wide">明日待辦<textarea v-model="logs[g.key].todos" class="field" rows="2" placeholder="一行一筆：事項｜誰｜期限"></textarea></label>
+                        <label class="wide">給業主的話（會印在 PDF 上）<textarea v-model="logs[g.key].ownerReport" class="field" rows="5" placeholder="發之前自己看過"></textarea></label>
+                    </div>
+                    <div class="row" style="margin-top:12px">
+                        <button class="btn main" :disabled="!!busy" @click="openPreview(g)">預覽業主 PDF</button>
+                        <button class="btn" @click="draftOwner(g)">依日誌產生給業主的話</button>
+                        <button class="btn" @click="copyText(logText(g), '工程日誌')">複製日誌</button>
+                    </div>
+                </details>
+            </template>
+        </section>
+        <datalist id="places"><option v-for="x in PLACES" :key="x" :value="x"></option></datalist>
+        <datalist id="trades"><option v-for="x in TRADES" :key="x" :value="x"></option></datalist>
+    </main>
+
+    <div v-if="busy || notice" class="notice" role="status">
+        <span>{{ busy || notice }}</span>
+        <button v-if="!busy" class="link" @click="notice = ''">知道了</button>
+    </div>
+
+    <div v-if="photos.length && !preview" class="bar"><div class="wrap row">
+        <template v-if="picked.length">
+            <b>已選 {{ picked.length }} 張</b>
+            <select v-model="bulk.caseId" class="field" aria-label="整批案件"><option value="">案件不變</option><option v-for="c in cases" :key="c.id" :value="c.id">{{ c.name }}</option></select>
+            <input v-model="bulk.date" type="date" class="field" aria-label="整批日期">
+            <input v-model="bulk.place" list="places" class="field" placeholder="位置不變" aria-label="整批位置">
+            <input v-model="bulk.trade" list="trades" class="field" placeholder="工種不變" aria-label="整批工種">
+            <button class="btn main" @click="applyBulk">套用</button>
+        </template>
+        <template v-else>
+            <span style="flex:1 1 160px">共 {{ photos.length }} 張<span v-if="unsorted.length" class="warn">，{{ unsorted.length }} 張還沒分案</span></span>
+            <button v-if="canFolder" class="btn main" :disabled="!!busy || !groups.length" @click="saveFolder">歸檔到資料夾</button>
+            <button class="btn" :class="{ main: !canFolder }" :disabled="!!busy || !groups.length" @click="saveZip">下載 ZIP</button>
+        </template>
+    </div></div>
+</div>
+<script src="assets/photos.js"></script>
+</body>
+</html>
