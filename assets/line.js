@@ -48,6 +48,7 @@
             const groups = ref([]);
             const draftTasks = ref([]);
             const drafts = ref([]);
+            const digests = ref([]);
 
             onMounted(async () => {
                 try {
@@ -75,16 +76,22 @@
                         return x;
                     }).sort((a, b) => b.date.localeCompare(a.date));
                 }, err => alert('讀取日誌草稿失敗：' + err.message));
+                db.collection('line_group_digests').orderBy('date', 'desc').limit(7).onSnapshot(s => {
+                    digests.value = s.docs.map(d => ({ id: d.id, ...d.data() }));
+                }, err => alert('讀取群組重點失敗：' + err.message));
                 loading.value = false;
             });
 
             const tabs = [
                 { key: 'tasks', label: '待確認', count: () => draftTasks.value.length },
                 { key: 'logs', label: '日誌草稿', count: () => drafts.value.length },
+                { key: 'digest', label: '群組重點', count: () => 0 },
                 { key: 'groups', label: '群組', count: () => groups.value.filter(g => !g.caseId && g.active !== false).length }
             ];
 
             const setGroupCase = (g, caseId) => db.collection('line_groups').doc(g.id).update({ caseId, updatedAt: FieldValue.serverTimestamp(), updatedBy: me() });
+
+            const setGroupDigest = (g, on) => db.collection('line_groups').doc(g.id).update({ digest: on, updatedAt: FieldValue.serverTimestamp(), updatedBy: me() });
 
             const confirmTask = (t) => db.collection('portal_tasks').doc(t.id).update({
                 title: (t.title || '').trim(), caseId: t.caseId || '', owner: (t.owner || '').trim(), due: t.due || '',
@@ -120,7 +127,7 @@
                 catch (e) { prompt('請手動複製：', txt || ''); }
             };
 
-            return { tab, tabs, loading, projects, groups, draftTasks, drafts, LOG_FIELDS, setGroupCase, confirmTask, removeTask, acceptDraft, dismissDraft, copyText };
+            return { tab, tabs, loading, projects, groups, draftTasks, drafts, digests, setGroupDigest, LOG_FIELDS, setGroupCase, confirmTask, removeTask, acceptDraft, dismissDraft, copyText };
         }
     }).mount('#app');
 })();

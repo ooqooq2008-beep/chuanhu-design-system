@@ -50,6 +50,12 @@ function isTaskTrigger(message, keywords) {
     return (keywords || DEFAULT_KEYWORDS).some(k => k && text.includes(k));
 }
 
+// 訊息有沒有 @ 到家信本人（LINE 只有在對方有 userId 時才會帶）
+function mentionsUser(message, userId) {
+    if (!userId || !message || message.type !== 'text') return false;
+    return ((message.mention && message.mention.mentionees) || []).some(m => m.userId === userId);
+}
+
 // 把 @小幫手 那段拿掉（用 LINE 給的 index/length，不靠猜名稱）
 function stripSelfMention(message) {
     const text = message.text || '';
@@ -186,7 +192,7 @@ function logUserPrompt({ caseName, date, lines }) {
 // line_messages 文件 → 給 AI 的一行
 function messageLine(m) {
     if (m.type === 'image') return m.time + ' ' + m.senderName + '：[照片] ' + (m.photoPath || '').split('/').pop();
-    if (m.type === 'text') return m.time + ' ' + m.senderName + '：' + m.text;
+    if (m.type === 'text') return m.time + ' ' + m.senderName + '：' + (m.mentionsOwner ? '[有 @家信] ' : '') + m.text;
     return m.time + ' ' + m.senderName + '：[' + m.type + ']';
 }
 
@@ -222,11 +228,83 @@ function digestText(tasks, today, caseNameOf) {
     return out.join('\n').slice(0, 4900);
 }
 
+// ---------- 群組重點提醒（每天傍晚推給家信本人） ----------
+const itemArr = (props) => ({
+    type: 'array',
+    items: { type: 'object', additionalProperties: false, required: Object.keys(props), properties: props }
+});
+const S = { type: 'string' };
+const GROUP_SCHEMA = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['needsReply', 'deadlines', 'decisions', 'watch'],
+    properties: {
+        needsReply: itemArr({ time: S, who: S, what: S }),   // 有人問家信、等家信決定，還沒人回
+        deadlines: itemArr({ what: S, when: S, who: S }),    // 訊息裡提到的日期、期限、進場時間
+        decisions: { type: 'array', items: S },              // 今天定案的事（顏色、尺寸、價錢、改圖）
+        watch: { type: 'array', items: S }                   // 要注意：抱怨、延誤、追加費用、安全問題
+    }
+};
+
+function groupSystemPrompt(ownerName) {
+    const me = ownerName || '家信';
+    return [
+        '你是川互設計負責人「' + me + '」的助理，幫他看工作 LINE 群組今天的訊息，挑出他需要知道的事。',
+        '繁體中文、台灣工地用語，每點一句話，簡短。只寫訊息裡看得到的事，不要猜；沒有就回空陣列。',
+        '- needsReply：有人問' + me + '、@' + me + '、等' + me + '回覆或決定，到最後都沒有人回的。time 用訊息時間，who 是誰問的，what 是問什麼。已經有人回了就不要列。',
+        '- deadlines：訊息裡提到的期限、進場、交貨、驗收、付款日期。when 照原文（例「12/26 上午」「下週一」），who 是負責的人或廠商，看不出來留空。',
+        '- decisions：今天在群組裡講定的事（材質、顏色、尺寸、價錢、改圖、工期）。',
+        '- watch：要特別注意的（業主不滿、延誤、追加費用、材料問題、安全問題）。',
+        '- 不要列打招呼、貼圖、單純回覆「好」「收到」。業主電話地址不要寫出來。'
+    ].join('\n');
+}
+
+function groupUserPrompt({ groupName, caseName, date, lines }) {
+    return '群組：' + (groupName || '未知') + (caseName ? '（案件：' + caseName + '）' : '') + '\n日期：' + date + '\n\n' + lines.join('\n');
+}
+
+function normalizeGroupDigest(parsed) {
+    const p = parsed || {};
+    const objs = (x, keys) => (Array.isArray(x) ? x : []).map(o => {
+        const r = {}; keys.forEach(k => { r[k] = String((o && o[k]) || '').trim().slice(0, 200); }); return r;
+    }).filter(o => o[keys[keys.length - 1]] || o[keys[0]]).slice(0, 20);
+    const strs = (x) => (Array.isArray(x) ? x : []).map(v => String(v).trim().slice(0, 200)).filter(Boolean).slice(0, 20);
+    return {
+        needsReply: objs(p.needsReply, ['time', 'who', 'what']).filter(o => o.what),
+        deadlines: objs(p.deadlines, ['what', 'when', 'who']).filter(o => o.what),
+        decisions: strs(p.decisions),
+        watch: strs(p.watch)
+    };
+}
+
+const isEmptyDigest = (d) => !d.needsReply.length && !d.deadlines.length && !d.decisions.length && !d.watch.length;
+
+// results: [{ groupName, digest, messageCount, error? }]
+function groupDigestText(results, date) {
+    const out = [date.slice(5).replace('-', '/') + '（' + weekdayOf(date) + '）群組重點'];
+    const quiet = [];
+    results.forEach(r => {
+        if (r.error) { out.push('', '【' + r.groupName + '】整理失敗，請自己看一下'); return; }
+        const d = r.digest;
+        if (isEmptyDigest(d)) { quiet.push(r.groupName); return; }
+        out.push('', '【' + r.groupName + '】');
+        d.needsReply.forEach(x => out.push('❗等你回：' + (x.time ? x.time + ' ' : '') + (x.who ? x.who + '：' : '') + x.what));
+        d.deadlines.forEach(x => out.push('📅 ' + (x.when ? x.when + ' ' : '') + x.what + (x.who ? '（' + x.who + '）' : '')));
+        d.decisions.forEach(x => out.push('✔ 定案：' + x));
+        d.watch.forEach(x => out.push('⚠ ' + x));
+    });
+    if (quiet.length) out.push('', '沒有要你處理的：' + quiet.join('、'));
+    if (!results.length) out.push('', '今天群組沒有訊息。');
+    out.push('', '（AI 整理，可能漏看，重要的事請回群組確認）');
+    return out.join('\n').slice(0, 4900);
+}
+
 module.exports = {
     TZ, taipeiParts, addDays, weekdayOf,
-    verifySignature, DEFAULT_KEYWORDS, isTaskTrigger, stripSelfMention,
+    verifySignature, DEFAULT_KEYWORDS, isTaskTrigger, mentionsUser, stripSelfMention,
     safeName, photoPath,
     TASK_SCHEMA, taskSystemPrompt, taskUserPrompt, normalizeTasks, taskSource,
     LOG_KEYS, LOG_SCHEMA, logSystemPrompt, logUserPrompt, messageLine, normalizeLog,
-    digestText
+    digestText,
+    GROUP_SCHEMA, groupSystemPrompt, groupUserPrompt, normalizeGroupDigest, isEmptyDigest, groupDigestText
 };

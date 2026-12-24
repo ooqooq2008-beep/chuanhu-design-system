@@ -106,6 +106,16 @@
             </div>
         </section>
 
+        <!-- ================= 群組重點 ================= -->
+        <section v-else-if="tab === 'digest'">
+            <h2 class="text-xl font-bold mb-1">群組重點（最近 7 天）</h2>
+            <p class="text-sm text-slate-500 mb-4">每天 18:30 小幫手看完各群組當天訊息，挑出「等你回、期限、定案、要注意」，同一份也會推到你的 LINE。AI 整理可能漏看，重要的事請回群組確認。</p>
+            <p v-if="!digests.length" class="text-slate-500">還沒有群組重點。</p>
+            <div v-for="d in digests" :key="d.id" class="bg-white border border-slate-200 rounded-2xl p-4 mb-3">
+                <pre class="text-sm whitespace-pre-wrap font-sans">{{ d.text }}</pre>
+            </div>
+        </section>
+
         <!-- ================= 群組對照 ================= -->
         <section v-else-if="tab === 'groups'">
             <h2 class="text-xl font-bold mb-1">LINE 群組 ↔ 案件</h2>
@@ -117,10 +127,14 @@
                         <div class="font-medium">{{ g.name }}</div>
                         <div class="text-xs" :class="g.active === false ? 'text-red-500' : 'text-slate-400'">{{ g.active === false ? '小幫手已離開這個群組' : (g.caseId ? '已對應' : '未對應案件') }}</div>
                     </div>
-                    <select :value="g.caseId" @change="setGroupCase(g, $event.target.value)" class="field md:col-span-2">
+                    <select :value="g.caseId" @change="setGroupCase(g, $event.target.value)" class="field">
                         <option value="">未對應案件</option>
                         <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
                     </select>
+                    <label class="flex items-center gap-2 text-sm">
+                        <input type="checkbox" class="w-5 h-5" :checked="g.digest !== false" @change="setGroupDigest(g, $event.target.checked)">
+                        每天傍晚提醒這個群組的重點
+                    </label>
                 </li>
             </ul>
             <p class="text-sm text-slate-500 mt-6">每天早上 08:00 的待辦重點推給你本人：先把小幫手加好友，私訊「我的ID」，把回覆的 ID 設定到 OWNER_LINE_USER_ID（步驟在〈LINE小幫手上線步驟.md〉）。</p>

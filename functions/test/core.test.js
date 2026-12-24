@@ -112,4 +112,33 @@ test('結構化輸出 schema：每層都關掉額外欄位、列出必填', () =
     };
     check(core.TASK_SCHEMA);
     check(core.LOG_SCHEMA);
+    check(core.GROUP_SCHEMA);
+});
+
+test('有沒有 @ 到家信', () => {
+    const msg = { type: 'text', text: '@家信 吊燈要裝哪', mention: { mentionees: [{ index: 0, length: 3, userId: 'Uowner' }] } };
+    assert.equal(core.mentionsUser(msg, 'Uowner'), true);
+    assert.equal(core.mentionsUser(msg, 'Uother'), false);
+    assert.equal(core.mentionsUser(msg, ''), false);
+    assert.match(core.messageLine({ type: 'text', time: '10:00', senderName: '業主', text: '吊燈要裝哪', mentionsOwner: true }), /\[有 @家信\]/);
+});
+
+test('群組重點：整理、空的群組合併成一行', () => {
+    const d = core.normalizeGroupDigest({
+        needsReply: [{ time: '10:00', who: '業主', what: '主臥吊燈位置' }, { time: '', who: '', what: '' }],
+        deadlines: [{ what: '系統櫃進場', when: '12/26 上午', who: '櫃廠' }],
+        decisions: ['浴室磁磚改霧面'], watch: [' ']
+    });
+    assert.equal(d.needsReply.length, 1);
+    assert.deepEqual(d.watch, []);
+    const txt = core.groupDigestText([
+        { groupName: '信義林宅', digest: d },
+        { groupName: '大安陳宅', digest: core.normalizeGroupDigest({}) },
+        { groupName: '內湖', error: 'x' }
+    ], '2026-12-24');
+    assert.match(txt, /^12\/24（四）群組重點/);
+    assert.match(txt, /【信義林宅】\n❗等你回：10:00 業主：主臥吊燈位置\n📅 12\/26 上午 系統櫃進場（櫃廠）\n✔ 定案：浴室磁磚改霧面/);
+    assert.match(txt, /【內湖】整理失敗/);
+    assert.match(txt, /沒有要你處理的：大安陳宅/);
+    assert.ok(core.isEmptyDigest(core.normalizeGroupDigest(null)));
 });

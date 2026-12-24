@@ -4,6 +4,7 @@
 // 1. lineWebhook   ：LINE 群組訊息 → 交辦變待辦（portal_tasks）、照片存 Storage、原文存 line_messages
 // 2. dailyLogDraft ：每天 18:00 把各群組當天訊息整理成日誌草稿（line_log_drafts），家信在 line.html 看過才轉正式日誌
 // 3. morningDigest ：每天 08:00 推一則今天到期／逾期待辦給家信本人（不推到群組）
+// 4. groupDigest   ：每天 18:30 看各群組當天訊息，挑出「等你回、期限、定案、要注意」推給家信本人
 // 到期追問（在群組提醒負責人）第二版才做。
 'use strict';
 
@@ -30,6 +31,9 @@ const OWNER_LINE_USER_ID = defineString('OWNER_LINE_USER_ID', { default: '' });
 const CLAUDE_MODEL = defineString('CLAUDE_MODEL', { default: 'claude-opus-5-5' });
 const TASK_KEYWORDS = defineString('TASK_KEYWORDS', { default: '交辦,待辦' });
 const REPLY_IN_GROUP = defineString('REPLY_IN_GROUP', { default: 'false' });
+// true＝群組裡有人 @你 就馬上推一則提醒（每則都算進 LINE 每月 200 則免費額度）
+const ALERT_ON_MENTION = defineString('ALERT_ON_MENTION', { default: 'false' });
+const OWNER_NAME = defineString('OWNER_NAME', { default: '家信' });
 
 const REGION = 'asia-east1'; // 台灣彰化機房
 
@@ -107,11 +111,17 @@ async function handleEvent(ev, ctx) {
     };
 
     if (msg.type === 'text') {
+        const owner = OWNER_LINE_USER_ID.value();
+        const mentionsOwner = core.mentionsUser(msg, owner);
         try {
-            await msgRef.create({ ...base, text: msg.text });
+            await msgRef.create({ ...base, text: msg.text, mentionsOwner });
         } catch (e) {
             if (e.code === 6) return; // ALREADY_EXISTS：重送，略過
             throw e;
+        }
+        if (mentionsOwner && ALERT_ON_MENTION.value() === 'true') {
+            await ctx.line.push(owner, '【' + group.name + '】' + senderName + ' @你：\n' + msg.text.slice(0, 500))
+                .catch(e => logger.error('提醒推播失敗', { err: e.message }));
         }
         const keywords = TASK_KEYWORDS.value().split(',').map(s => s.trim()).filter(Boolean);
         if (core.isTaskTrigger(msg, keywords)) await handleTask(ev, ctx, { group, senderName, msgRef });
@@ -253,5 +263,50 @@ exports.morningDigest = onSchedule(
         const text = core.digestText(tasks, today, caseNameFrom(await loadProjects()));
         await makeLine(LINE_CHANNEL_ACCESS_TOKEN.value()).push(to, text);
         await db.collection('line_digests').doc(today).set({ text, sentAt: FieldValue.serverTimestamp() });
+    }
+);
+
+// ---------- 4. 群組重點提醒 ----------
+exports.groupDigest = onSchedule(
+    { region: REGION, schedule: '30 18 * * *', timeZone: core.TZ, secrets: [ANTHROPIC_API_KEY, LINE_CHANNEL_ACCESS_TOKEN], timeoutSeconds: 540, memory: '512MiB' },
+    async () => {
+        const to = OWNER_LINE_USER_ID.value();
+        const date = core.taipeiParts(Date.now()).date;
+        const snap = await db.collection('line_messages').where('date', '==', date).get();
+
+        const groups = {};
+        (await db.collection('line_groups').get()).docs.forEach(d => { groups[d.id] = { id: d.id, ...d.data() }; });
+        const caseName = caseNameFrom(await loadProjects());
+        const byGroup = {};
+        snap.docs.map(d => d.data()).forEach(m => { (byGroup[m.groupId] = byGroup[m.groupId] || []).push(m); });
+
+        const claude = makeClaude(ANTHROPIC_API_KEY.value(), CLAUDE_MODEL.value());
+        const results = [];
+        for (const [groupId, msgs] of Object.entries(byGroup)) {
+            const g = groups[groupId] || { name: groupId };
+            if (g.digest === false) continue; // 在 line.html 關掉提醒的群組
+            // 只有貼圖、照片的群組不用花 Claude 費用
+            if (!msgs.some(m => m.type === 'text')) continue;
+            msgs.sort((a, b) => a.time.localeCompare(b.time));
+            try {
+                const parsed = await claude.json({
+                    system: core.groupSystemPrompt(OWNER_NAME.value()),
+                    user: core.groupUserPrompt({ groupName: g.name, caseName: caseName(g.caseId), date, lines: msgs.map(core.messageLine) }),
+                    schema: core.GROUP_SCHEMA,
+                    effort: 'medium',
+                    maxTokens: 4000
+                });
+                results.push({ groupId, groupName: g.name, messageCount: msgs.length, digest: core.normalizeGroupDigest(parsed) });
+            } catch (e) {
+                logger.error('群組重點失敗', { groupId, err: e.message });
+                results.push({ groupId, groupName: g.name, messageCount: msgs.length, error: e.message });
+            }
+        }
+
+        const text = core.groupDigestText(results, date);
+        await db.collection('line_group_digests').doc(date).set({ date, text, results, createdAt: FieldValue.serverTimestamp() });
+        if (!results.length) return; // 今天都沒訊息就不推，省則數
+        if (!to) { logger.warn('還沒設定 OWNER_LINE_USER_ID，只存不推'); return; }
+        await makeLine(LINE_CHANNEL_ACCESS_TOKEN.value()).push(to, text);
     }
 );
