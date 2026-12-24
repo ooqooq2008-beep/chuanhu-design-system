@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>川互設計 - LINE 小幫手</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+    <script src="assets/firebase-config.js"></script>
+    <script src="assets/auth.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        body { font-family: 'Inter', 'Noto Sans TC', sans-serif; background: #f8fafc; }
+        [v-cloak] { display: none; }
+        .field { width: 100%; padding: 8px 10px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 16px; background: #fff; }
+        .btn { padding: 8px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+    </style>
+</head>
+<body class="text-slate-800 antialiased">
+<div id="app" v-cloak class="min-h-screen pb-24 md:pb-10">
+
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+        <div class="max-w-5xl mx-auto px-4 h-14 flex items-center gap-3">
+            <a href="portal.html" class="text-slate-400 hover:text-slate-700 text-sm">← 管理入口</a>
+            <h1 class="font-bold text-lg">LINE 小幫手</h1>
+            <nav class="flex gap-1 ml-auto md:ml-6">
+                <button v-for="t in tabs" :key="t.key" @click="tab = t.key"
+                        class="px-3 py-1.5 rounded-lg text-sm font-semibold"
+                        :class="tab === t.key ? 'bg-slate-900 text-white' : 'text-slate-500 hover:bg-slate-100'">
+                    {{ t.label }}<span v-if="t.count()" class="ml-1 text-red-500">{{ t.count() }}</span>
+                </button>
+            </nav>
+        </div>
+    </header>
+
+    <main class="max-w-5xl mx-auto px-4 py-6">
+        <p v-if="loading" class="text-slate-500">讀取中…</p>
+
+        <!-- ================= 待辦確認 ================= -->
+        <section v-else-if="tab === 'tasks'">
+            <h2 class="text-xl font-bold mb-1">LINE 交辦，待確認</h2>
+            <p class="text-sm text-slate-500 mb-4">小幫手從群組裡 @ 它或有「交辦／待辦」的訊息整理出來的。已經出現在管理入口的跨案待辦，按「確認」只是拿掉「AI 草稿」標記。</p>
+            <p v-if="!draftTasks.length" class="text-slate-500">沒有待確認的交辦。</p>
+            <ul class="grid gap-3">
+                <li v-for="t in draftTasks" :key="t.id" class="bg-white border border-slate-200 rounded-2xl p-4">
+                    <div class="text-xs text-slate-500 mb-2">{{ t.source }}</div>
+                    <div v-if="t.lineText" class="text-sm bg-slate-50 rounded-lg p-2 mb-3">原文：{{ t.lineText }}</div>
+                    <div class="grid gap-2 md:grid-cols-6">
+                        <input v-model="t.title" class="field md:col-span-6">
+                        <select v-model="t.caseId" class="field md:col-span-2">
+                            <option value="">未指定案件</option>
+                            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                        </select>
+                        <input v-model="t.owner" class="field md:col-span-2" placeholder="誰">
+                        <input v-model="t.due" type="date" class="field md:col-span-2">
+                    </div>
+                    <div class="flex gap-2 mt-3">
+                        <button @click="confirmTask(t)" class="btn bg-slate-900 text-white">確認</button>
+                        <button @click="removeTask(t)" class="btn text-slate-500 hover:text-red-600">不是交辦，刪除</button>
+                    </div>
+                </li>
+            </ul>
+        </section>
+
+        <!-- ================= 日誌草稿 ================= -->
+        <section v-else-if="tab === 'logs'">
+            <h2 class="text-xl font-bold mb-1">收工整理：日誌草稿</h2>
+            <p class="text-sm text-slate-500 mb-4">每天 18:00 小幫手把群組當天的訊息整理成草稿。看過、修改後按「存成正式日誌」才會進管理入口的「日誌」頁，明日待辦也會一起加進跨案待辦。業主回報稿只是草稿，要自己複製去傳。</p>
+            <p v-if="!drafts.length" class="text-slate-500">沒有待看的日誌草稿。</p>
+            <div v-for="d in drafts" :key="d.id" class="bg-white border border-slate-200 rounded-2xl p-4 mb-4">
+                <div class="flex flex-wrap items-center gap-2 mb-3">
+                    <span class="font-bold">{{ d.date }}</span>
+                    <span class="text-sm text-slate-500">{{ (d.groupNames || []).join('、') }} · {{ d.messageCount || 0 }} 則訊息</span>
+                    <span v-if="d.status === 'failed'" class="text-xs text-red-600 font-semibold">整理失敗：{{ d.error }}</span>
+                </div>
+                <select v-model="d.caseId" class="field md:max-w-xs mb-3">
+                    <option value="">（請選案件）</option>
+                    <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <template v-if="d.form">
+                    <label class="block text-sm font-semibold mt-2">天氣</label>
+                    <input v-model="d.form.weather" class="field">
+                    <div v-for="f in LOG_FIELDS" :key="f.key">
+                        <label class="block text-sm font-semibold mt-3">{{ f.label }} <span class="font-normal text-slate-400">{{ f.hint }}</span></label>
+                        <textarea v-model="d.form[f.key]" rows="3" class="field"></textarea>
+                    </div>
+                    <label class="block text-sm font-semibold mt-3">明日待辦 <span class="font-normal text-slate-400">一行一筆：事項｜誰｜期限（YYYY-MM-DD）</span></label>
+                    <textarea v-model="d.form.todos" rows="3" class="field"></textarea>
+                    <label class="block text-sm font-semibold mt-3">業主回報稿（草稿，不會自動傳）</label>
+                    <textarea v-model="d.form.ownerReport" rows="6" class="field"></textarea>
+                    <div v-if="d.draft && d.draft.missed && d.draft.missed.length" class="mt-3 text-sm text-amber-700 bg-amber-50 rounded-lg p-2">
+                        可能漏回：<div v-for="m in d.draft.missed" :key="m">・{{ m }}</div>
+                    </div>
+                </template>
+                <details class="mt-3"><summary class="text-sm text-slate-500 cursor-pointer">當天原文</summary>
+                    <pre class="text-xs whitespace-pre-wrap bg-slate-50 rounded-lg p-2 mt-2">{{ d.raw }}</pre>
+                </details>
+                <div class="flex flex-wrap gap-2 mt-4">
+                    <button v-if="d.form" @click="acceptDraft(d)" class="btn bg-slate-900 text-white">存成正式日誌</button>
+                    <button v-if="d.form" @click="copyText(d.form.ownerReport, '業主回報稿')" class="btn border border-slate-300">複製業主回報稿</button>
+                    <button @click="dismissDraft(d)" class="btn text-slate-500 hover:text-red-600">略過這份</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================= 群組重點 ================= -->
+        <section v-else-if="tab === 'digest'">
+            <h2 class="text-xl font-bold mb-1">群組重點（最近 7 天）</h2>
+            <p class="text-sm text-slate-500 mb-4">每天 18:30 小幫手看完各群組當天訊息，挑出「等你回、期限、定案、要注意」，同一份也會推到你的 LINE。AI 整理可能漏看，重要的事請回群組確認。</p>
+            <p v-if="!digests.length" class="text-slate-500">還沒有群組重點。</p>
+            <div v-for="d in digests" :key="d.id" class="bg-white border border-slate-200 rounded-2xl p-4 mb-3">
+                <pre class="text-sm whitespace-pre-wrap font-sans">{{ d.text }}</pre>
+            </div>
+        </section>
+
+        <!-- ================= 群組對照 ================= -->
+        <section v-else-if="tab === 'groups'">
+            <h2 class="text-xl font-bold mb-1">LINE 群組 ↔ 案件</h2>
+            <p class="text-sm text-slate-500 mb-4">小幫手被加進新群組時會自動出現在這裡。選好對應案件後，之後的交辦、照片、日誌才會歸到那個案子（之前的訊息不會自動改）。</p>
+            <p v-if="!groups.length" class="text-slate-500">還沒有群組。把「川互小幫手」官方帳號加進工地群組就會出現。</p>
+            <ul class="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100">
+                <li v-for="g in groups" :key="g.id" class="p-4 grid gap-2 md:grid-cols-3 md:items-center">
+                    <div>
+                        <div class="font-medium">{{ g.name }}</div>
+                        <div class="text-xs" :class="g.active === false ? 'text-red-500' : 'text-slate-400'">{{ g.active === false ? '小幫手已離開這個群組' : (g.caseId ? '已對應' : '未對應案件') }}</div>
+                    </div>
+                    <select :value="g.caseId" @change="setGroupCase(g, $event.target.value)" class="field">
+                        <option value="">未對應案件</option>
+                        <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+                    </select>
+                    <label class="flex items-center gap-2 text-sm">
+                        <input type="checkbox" class="w-5 h-5" :checked="g.digest !== false" @change="setGroupDigest(g, $event.target.checked)">
+                        每天傍晚提醒這個群組的重點
+                    </label>
+                </li>
+            </ul>
+            <p class="text-sm text-slate-500 mt-6">每天早上 08:00 的待辦重點推給你本人：先把小幫手加好友，私訊「我的ID」，把回覆的 ID 設定到 OWNER_LINE_USER_ID（步驟在〈LINE小幫手上線步驟.md〉）。</p>
+        </section>
+    </main>
+</div>
+<script>ChuanhuAuth.gate(['assets/line.js']);</script>
+</body>
+</html>
