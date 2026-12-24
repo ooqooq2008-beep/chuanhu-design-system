@@ -176,12 +176,12 @@
     // 表格列 HTML 產生器（取代原本三處重複）
     // ========================================================================
     function createItemRowHTML(item = {}) {
-        const range = item.range ?? '';
-        const name = item.name ?? '';
-        const unit = item.unit ?? '式';
+        const range = escapeHtml(item.range);
+        const name = escapeHtml(item.name);
+        const unit = escapeHtml(item.unit ?? '式');
         const qty = item.qty ?? 1;
         const amount = item.amount ?? 0;
-        const remark = item.remark ?? '';
+        const remark = escapeHtml(item.remark);
         const cost = item.cost ?? 0;
         const margin = item.margin ?? CONFIG.defaults.defaultMargin;
         const isPlaceholder = !name;
@@ -669,7 +669,7 @@
         document.querySelectorAll('#pdf-export-area textarea').forEach(el => {
             const div = document.createElement('div');
             div.className = 'pdf-textarea-replacement';
-            div.innerHTML = el.value.replace(/\n/g, '<br>');
+            div.innerHTML = escapeHtml(el.value).replace(/\n/g, '<br>');
             el.parentNode.insertBefore(div, el);
             el.style.display = 'none';
         });
@@ -850,6 +850,57 @@
         setDirty();
         resizeAllTextareas();
         pasteModal.style.display = 'none';
+    });
+
+    // ========================================================================
+    // 匯入軟裝清單（ffe.html 複製出來的內容，依類別加到各表格最後）
+    // ========================================================================
+    const ffeModal = document.getElementById('ffeModal');
+    const ffeArea = document.getElementById('ffeArea');
+    const ffePreview = document.getElementById('ffePreview');
+    const btnConfirmFfe = document.getElementById('btnConfirmFfe');
+    let ffeItems = [];
+
+    document.getElementById('btnImportFfe').addEventListener('click', () => {
+        ffeArea.value = '';
+        ffeItems = [];
+        ffePreview.textContent = '';
+        btnConfirmFfe.disabled = true;
+        ffeModal.style.display = 'flex';
+        setTimeout(() => ffeArea.focus(), 100);
+    });
+    document.getElementById('btnCancelFfe').addEventListener('click', () => { ffeModal.style.display = 'none'; });
+
+    ffeArea.addEventListener('input', () => {
+        ffeItems = [];
+        ffePreview.textContent = '';
+        if (ffeArea.value.trim()) {
+            try {
+                ffeItems = FFE.parse(ffeArea.value, categories).items.filter(it => it.include);
+                const counts = categories.map((c, i) => [c, ffeItems.filter(it => FFE.catIndexOf(it.category, categories) === i).length]).filter(([, n]) => n);
+                const open = ffeItems.reduce((n, it) => n + FFE.unconfirmed(it), 0);
+                const noCost = ffeItems.filter(it => !it.cost).length;
+                ffePreview.textContent = `會加入 ${ffeItems.length} 項：${counts.map(([c, n]) => `${c} ${n} 項`).join('、')}。`
+                    + (open ? `有 ${open} 處未確認，會寫在備註，客戶版 PDF 也看得到。` : '')
+                    + (noCost ? `${noCost} 項沒有成本，金額先是 0。` : '');
+            } catch (err) {
+                ffePreview.textContent = err.message;
+            }
+        }
+        btnConfirmFfe.disabled = !ffeItems.length;
+    });
+
+    btnConfirmFfe.addEventListener('click', () => {
+        ffeItems.forEach(it => {
+            const block = document.querySelector(`.main-category[data-index="${FFE.catIndexOf(it.category, categories)}"]`);
+            appendItemRow(block.querySelector('tbody'), FFE.toQuoteItem(it));
+            block.querySelector('.category-content').classList.remove('hidden');
+            block.querySelector('.btn-collapse').textContent = '收合 －';
+        });
+        calculateGrandTotals();
+        setDirty();
+        resizeAllTextareas();
+        ffeModal.style.display = 'none';
     });
 
     // ========================================================================

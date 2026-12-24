@@ -1,0 +1,78 @@
+/* 川互設計 - 效果圖轉軟裝清單 */
+:root {
+    color-scheme: light dark;
+    --bg: light-dark(#ffffff, #17191b); --field: light-dark(#eef0f2, #23272a);
+    --ink: light-dark(#23282d, #eceef0); --soft: light-dark(#59626b, #a9b2ba);
+    --line: light-dark(#cfd4d9, #3d4449); --main: light-dark(#343a40, #dfe3e6); --on-main: light-dark(#ffffff, #17191b);
+    --warn: light-dark(#9a4a00, #ffb765); --warn-bg: light-dark(#fff0dc, #3d2a12); --ok: light-dark(#2b6340, #8fd3a8);
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; padding-bottom: 96px; overflow-x: clip; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; max-width: 1240px; margin: auto; padding: 24px 16px 16px; }
+h1 { font-size: 30px; line-height: 1.15; margin: 0; }
+h2 { font-size: 20px; margin: 0 0 8px; }
+a { color: inherit; }
+main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px; max-width: 1240px; margin: auto; padding: 0 16px; align-items: start; }
+#left { position: sticky; top: 16px; max-height: calc(100vh - 112px); overflow-y: auto; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { min-height: 44px; padding: 8px 16px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); cursor: pointer; }
+button.primary { background: var(--main); color: var(--on-main); border-color: var(--main); font-weight: 700; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+:focus-visible, .sr:focus-visible + .fld { outline: 3px solid var(--warn); outline-offset: 2px; }
+input, select, textarea { width: 100%; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); }
+textarea { resize: vertical; display: block; }
+.sr { position: absolute; width: 1px; height: 1px; min-height: 0; opacity: 0; padding: 0; }
+.fld { display: block; font-size: 14px; color: var(--soft); margin: 14px 0 4px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+#stage { position: relative; }
+#stage img { display: block; width: 100%; background: var(--field); }
+.pin { position: absolute; transform: translate(-50%, -50%); min-height: 0; padding: 1px 7px; font-size: 13px; font-weight: 700; border-radius: 99px; background: #23282d; color: #fff; border: 1px solid #fff; }
+.pin.on { background: #ffb765; color: #23282d; }
+#thumbs { display: flex; gap: 8px; margin-top: 8px; }
+#thumbs button { padding: 0; width: 76px; height: 52px; min-height: 0; overflow: hidden; border-width: 2px; }
+#thumbs button[aria-pressed=true] { border-color: var(--main); }
+#thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.drop { display: block; margin-top: 12px; padding: 16px; border: 2px dashed var(--line); cursor: pointer; }
+.drop span { display: block; font-size: 14px; color: var(--soft); }
+.drop.over { border-color: var(--main); background: var(--field); }
+#status { min-height: 24px; margin: 10px 0; font-size: 15px; }
+#status.bad { color: var(--warn); }
+details { border-top: 1px solid var(--line); padding: 8px 0 16px; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-size: 15px; }
+details p { margin: 0 0 10px; font-size: 15px; color: var(--soft); }
+#paste + button { margin-top: 8px; }
+#summary { background: var(--field); padding: 16px; }
+#summary b { font-size: 20px; display: block; }
+#swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 12px; margin: 16px 0; }
+.sw i { display: block; height: 56px; border: 1px solid var(--line); }
+.sw b { display: block; font-size: 15px; line-height: 1.35; margin-top: 6px; }
+.sw span { font-size: 13px; color: var(--soft); }
+.item { border-top: 1px solid var(--line); padding: 16px 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px 12px; }
+.item.on { background: linear-gradient(var(--field), var(--field)); box-shadow: -8px 0 0 var(--field), 8px 0 0 var(--field); }
+.item.off > :not(.head) { opacity: .6; }
+.head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.head label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 700; cursor: pointer; }
+.head input[type=checkbox] { width: 22px; height: 22px; min-height: 0; accent-color: var(--main); }
+.head .fixed { font-size: 14px; color: var(--warn); }
+.head button { margin-left: auto; font-size: 14px; padding: 4px 12px; }
+.c3 { grid-column: span 3; } .c6 { grid-column: span 6; }
+.cell > .top { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 14px; color: var(--soft); min-height: 32px; }
+.chk { min-height: 32px; padding: 2px 8px; font-size: 13px; color: var(--warn); background: var(--warn-bg); border: 0; }
+.chk[aria-pressed=true] { color: var(--ok); background: transparent; }
+.basis { grid-column: 1 / -1; margin: 0; font-size: 14px; color: var(--soft); }
+#btnAdd { margin: 8px 0 24px; }
+footer { position: fixed; inset: auto 0 0; background: var(--bg); border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 24px; padding: 10px max(16px, calc((100vw - 1208px) / 2)); z-index: 5; }
+footer .row { margin: 0; }
+dialog { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--ink); padding: 20px; }
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+#dlgBody > button { display: block; width: 100%; text-align: left; margin-top: 8px; }
+@media (max-width: 860px) {
+    main { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+    #left { position: static; max-height: none; }
+    .c3, .c6 { grid-column: span 6; } .c6.wide { grid-column: 1 / -1; }
+    body { padding-bottom: 150px; }
+    footer .row { width: 100%; } footer button { flex: 1 1 auto; padding: 8px 10px; font-size: 15px; }
+}

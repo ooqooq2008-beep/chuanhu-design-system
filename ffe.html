@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>效果圖轉軟裝清單</title>
+<meta name="claude:search" content="把室內效果圖整理成 FF&amp;E 軟裝清單的工具：上傳效果圖，列出編號、品名、尺寸、材質、品牌與材質色票，逐項核實後複製到報價系統或存成 CSV。">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="assets/ffe.css">
+</head>
+<body>
+<header>
+    <h1>效果圖轉軟裝清單</h1>
+    <a id="homeLink" href="index.html" hidden>← 入口</a>
+</header>
+<main>
+    <section id="left" aria-label="效果圖">
+        <div id="stage"></div>
+        <div id="thumbs"></div>
+        <label class="drop" id="drop" for="fileInput"><b>放效果圖</b><span>點一下選圖，或把圖拖進來。同一空間可放多個角度，最多 4 張。</span></label>
+        <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" multiple class="sr">
+        <label class="fld" for="known">已知尺寸（選填，填了會準很多）</label>
+        <textarea id="known" rows="2" placeholder="例：櫃台長 240、天花高 270、磁磚 60×60"></textarea>
+        <div class="row">
+            <button id="btnAsk" class="primary" disabled>整理成清單</button>
+            <button id="btnStop" hidden>停止</button>
+        </div>
+        <p id="status" role="status"></p>
+        <details id="manual">
+            <summary>改用 Claude 對話判讀</summary>
+            <p>複製指令，連同效果圖一起貼給 Claude，再把它回的整段內容貼到下面。</p>
+            <button id="btnPrompt">複製判讀指令</button>
+            <label class="fld" for="paste">貼上 Claude 的回覆</label>
+            <textarea id="paste" rows="4"></textarea>
+            <button id="btnPaste">載入清單</button>
+        </details>
+    </section>
+    <section id="right" aria-label="軟裝清單">
+        <div id="summary"></div>
+        <div id="swatches"></div>
+        <div id="list"></div>
+        <button id="btnAdd">新增一項</button>
+    </section>
+</main>
+<footer>
+    <span id="count"></span>
+    <div class="row">
+        <button id="btnCsv">存成 CSV</button>
+        <button id="btnTsv">複製成 Excel 格式</button>
+        <button id="btnCopy" class="primary">複製給報價系統</button>
+    </div>
+</footer>
+<dialog id="dlg">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText"></p>
+    <div id="dlgBody"></div>
+    <div class="row"><button id="dlgClose">關閉</button></div>
+</dialog>
+<script src="assets/config.js"></script>
+<script src="assets/ffe-format.js"></script>
+<script src="assets/ffe.js"></script>
+</body>
+</html>
