@@ -853,47 +853,79 @@
     });
 
     // ========================================================================
-    // 匯入軟裝清單（ffe.html 複製出來的內容，依類別加到各表格最後）
+    // 匯入清單：軟裝清單（ffe.html）與標單（boq.html）共用，依類別加到各表格最後
     // ========================================================================
     const ffeModal = document.getElementById('ffeModal');
     const ffeArea = document.getElementById('ffeArea');
     const ffePreview = document.getElementById('ffePreview');
+    const pastCost = document.getElementById('pastCost');
+    const pastCostRow = document.getElementById('pastCostRow');
     const btnConfirmFfe = document.getElementById('btnConfirmFfe');
-    let ffeItems = [];
+    let importRows = [];
 
-    document.getElementById('btnImportFfe').addEventListener('click', () => {
+    // 同名同單位的工項，取最近一次報價用過的成本
+    function findPastCost(item) {
+        const norm = (v) => String(v ?? '').normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+        return state.pastProjectsDB
+            .filter(r => Number(r.cost) > 0 && norm(r.item) === norm(item.name) && norm(r.unit) === norm(item.unit))
+            .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
+    }
+
+    function readImport(str) {
+        const kit = BOQ.isBoq(str) ? BOQ : FFE;
+        return kit.parse(str, categories).items.filter(it => it.include).map(it => {
+            const item = kit.toQuoteItem(it);
+            return { cat: FFE.catIndexOf(it.category, categories), item, open: kit.unconfirmed(it), past: item.cost ? null : findPastCost(item) };
+        });
+    }
+
+    function renderImportPreview() {
+        const counts = categories.map((c, i) => [c, importRows.filter(r => r.cat === i).length]).filter(([, n]) => n);
+        const open = importRows.reduce((n, r) => n + r.open, 0);
+        const noQty = importRows.filter(r => !r.item.qty).length;
+        const past = importRows.filter(r => r.past).length;
+        const noCost = importRows.filter(r => !r.item.cost && !(pastCost.checked && r.past)).length;
+        pastCostRow.hidden = !past;
+        document.getElementById('pastCostText').textContent = `有 ${past} 項在過去的報價找到同名同單位的成本，先帶入最近一次的`;
+        ffePreview.textContent = importRows.length ? `會加入 ${importRows.length} 項：${counts.map(([c, n]) => `${c} ${n} 項`).join('、')}。`
+            + (open ? `有 ${open} 處未確認，會寫在備註，客戶版 PDF 也看得到。` : '')
+            + (noQty ? `${noQty} 項沒有數量。` : '')
+            + (noCost ? `${noCost} 項沒有成本，金額先是 0。` : '') : '';
+        btnConfirmFfe.disabled = !importRows.length;
+    }
+
+    function openImportModal(kind) {
+        const boq = kind === 'boq';
+        document.getElementById('ffeTitle').textContent = boq ? '匯入標單' : '匯入軟裝清單';
+        const link = document.getElementById('ffeLink');
+        link.textContent = boq ? '看圖面建標單' : '效果圖轉軟裝清單';
+        link.href = boq ? 'boq.html' : 'ffe.html';
         ffeArea.value = '';
-        ffeItems = [];
-        ffePreview.textContent = '';
-        btnConfirmFfe.disabled = true;
+        importRows = [];
+        pastCost.checked = false;
+        renderImportPreview();
         ffeModal.style.display = 'flex';
         setTimeout(() => ffeArea.focus(), 100);
-    });
+    }
+    document.getElementById('btnImportFfe').addEventListener('click', () => openImportModal('ffe'));
+    document.getElementById('btnImportBoq').addEventListener('click', () => openImportModal('boq'));
     document.getElementById('btnCancelFfe').addEventListener('click', () => { ffeModal.style.display = 'none'; });
+    pastCost.addEventListener('change', renderImportPreview);
 
     ffeArea.addEventListener('input', () => {
-        ffeItems = [];
-        ffePreview.textContent = '';
+        importRows = [];
+        let error = '';
         if (ffeArea.value.trim()) {
-            try {
-                ffeItems = FFE.parse(ffeArea.value, categories).items.filter(it => it.include);
-                const counts = categories.map((c, i) => [c, ffeItems.filter(it => FFE.catIndexOf(it.category, categories) === i).length]).filter(([, n]) => n);
-                const open = ffeItems.reduce((n, it) => n + FFE.unconfirmed(it), 0);
-                const noCost = ffeItems.filter(it => !it.cost).length;
-                ffePreview.textContent = `會加入 ${ffeItems.length} 項：${counts.map(([c, n]) => `${c} ${n} 項`).join('、')}。`
-                    + (open ? `有 ${open} 處未確認，會寫在備註，客戶版 PDF 也看得到。` : '')
-                    + (noCost ? `${noCost} 項沒有成本，金額先是 0。` : '');
-            } catch (err) {
-                ffePreview.textContent = err.message;
-            }
+            try { importRows = readImport(ffeArea.value); } catch (err) { error = err.message; }
         }
-        btnConfirmFfe.disabled = !ffeItems.length;
+        renderImportPreview();
+        if (error) ffePreview.textContent = error;
     });
 
     btnConfirmFfe.addEventListener('click', () => {
-        ffeItems.forEach(it => {
-            const block = document.querySelector(`.main-category[data-index="${FFE.catIndexOf(it.category, categories)}"]`);
-            appendItemRow(block.querySelector('tbody'), FFE.toQuoteItem(it));
+        importRows.forEach(({ cat, item, past }) => {
+            const block = document.querySelector(`.main-category[data-index="${cat}"]`);
+            appendItemRow(block.querySelector('tbody'), pastCost.checked && past ? { ...item, cost: Number(past.cost) } : item);
             block.querySelector('.category-content').classList.remove('hidden');
             block.querySelector('.btn-collapse').textContent = '收合 －';
         });

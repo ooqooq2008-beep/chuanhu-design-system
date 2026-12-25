@@ -118,6 +118,7 @@ table.quote-table { width: 100%; border-collapse: collapse; margin-bottom: 10px;
 .modal-content { background: white; padding: 20px; border-radius: 8px; width: 600px; max-width: 90%; box-shadow: 0 4px 15px rgba(0,0,0,0.2); }
 .modal-content h3 { margin-top: 0; color: var(--brand-main); border-bottom: 2px solid var(--brand-accent); padding-bottom: 10px;}
 .modal-content textarea { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; font-family: monospace; resize: vertical; }
+#ffeArea { max-height: 200px; overflow-y: auto; }
 .modal-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 15px; }
 .btn-cancel { background-color: #95a5a6; color: white; border: none; padding: 8px 15px; border-radius: 4px; cursor: pointer; font-weight: bold; }
 

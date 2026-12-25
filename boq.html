@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>看圖面建標單</title>
+<meta name="claude:search" content="把室內設計施工圖整理成標單的工具：放圖面，列出工程類別、區域、品項、單位、數量計算式與圖號，每項附圖面截圖，逐項核實後帶進報價系統、存成 CSV 或檢查表。">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="assets/ffe.css">
+<link rel="stylesheet" href="assets/boq.css">
+</head>
+<body>
+<header>
+    <h1>看圖面建標單</h1>
+    <a id="homeLink" href="index.html" hidden>← 入口</a>
+</header>
+<main>
+    <section id="left" aria-label="圖面">
+        <div id="stage"></div>
+        <p id="frameHint" hidden>在圖上拖曳，框出這一項的位置。<button id="btnFrameCancel">取消</button></p>
+        <div id="tabs"></div>
+        <label class="drop" id="drop" for="fileInput"><b>放圖面</b><span>JPG、PNG 或 WebP，一張圖一個檔，最多 20 張。PDF 請先逐頁存成圖片，長邊 2500 px 以上比較看得清楚小字。</span></label>
+        <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" multiple class="sr">
+        <div class="row">
+            <button id="btnAsk" class="primary" disabled>建標單</button>
+            <button id="btnStop" hidden>停止</button>
+        </div>
+        <p id="status" role="status"></p>
+        <details id="more">
+            <summary>補充資料（選填，填了會準很多）</summary>
+            <label class="fld" for="known">圖上沒寫的條件</label>
+            <textarea id="known" rows="3" placeholder="例：樓板到樓板高 280、門全部新作、浴室壁磚貼到頂"></textarea>
+            <label class="fld" for="names">我的常用工項名稱（一行一個，標單會優先用這些名稱和單位）</label>
+            <textarea id="names" rows="3" placeholder="例：拋光石英磚鋪設（坪）"></textarea>
+        </details>
+        <details id="manual">
+            <summary>改用 Claude 對話判讀</summary>
+            <p>複製指令，連同全部圖面照順序貼給 Claude，再把它回的整段內容貼到下面。</p>
+            <button id="btnPrompt">複製判讀指令</button>
+            <label class="fld" for="paste">貼上 Claude 的回覆</label>
+            <textarea id="paste" rows="4"></textarea>
+            <button id="btnPaste">載入標單</button>
+        </details>
+    </section>
+    <section id="right" aria-label="標單">
+        <div id="summary"></div>
+        <div id="missing"></div>
+        <div id="list"></div>
+        <button id="btnAdd">新增一項</button>
+    </section>
+</main>
+<footer>
+    <span id="count"></span>
+    <div class="row">
+        <button id="btnCsv">存成 CSV</button>
+        <button id="btnReport">存成附圖檢查表</button>
+        <button id="btnTsv">複製成 Excel 格式</button>
+        <button id="btnCopy" class="primary">複製給報價系統</button>
+    </div>
+</footer>
+<dialog id="dlg">
+    <h2 id="dlgTitle"></h2>
+    <p id="dlgText"></p>
+    <div id="dlgBody"></div>
+    <div class="row"><button id="dlgClose">關閉</button></div>
+</dialog>
+<script src="assets/config.js"></script>
+<script src="assets/ffe-format.js"></script>
+<script src="assets/boq-format.js"></script>
+<script src="assets/boq.js"></script>
+</body>
+</html>
