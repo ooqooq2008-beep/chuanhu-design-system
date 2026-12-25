@@ -19,13 +19,13 @@
 4. 材質寫「看起來像」的材質與顏色，例如「淺橡木紋木皮」。
 5. 品牌：只有圖上看得到標誌才寫，其他一律留空字串，不要猜品牌或型號。
 6. 數量只算看得到的；被裁切或遮住就在 basis 說明。
-7. category 只能從這些選：${categories.map(c => c.split('. ').pop()).join('、')}。活動家具、窗簾、地毯、飾品用「其他工程」；燈具用「水電工程」。
+7. category 只能從這些選：${categories.map(c => c.split('. ').pop()).join('、')}。活動家具、窗簾、地毯、飾品、植栽，以及立燈、檯燈等插電燈具用「軟裝工程」；要配線安裝的燈具用「水電工程」。
 8. basis 用一句話寫尺寸和數量怎麼判斷的。
 9. pin 是物品在圖上的中心位置 [第幾張圖（從 0 開始）, 由左到右 0–1, 由上到下 0–1]。
 10. materials 列出 3–6 個主要材質，hex 是圖上看到的顏色。
 
 只回傳一個 JSON，不要其他文字，格式：
-{"items":[{"code":"FF-01","space":"接待區","name":"圓柱矮凳","qty":2,"unit":"張","size":"約Ø40×H45cm","material":"米白色布面","brand":"","category":"其他工程","fixed":false,"basis":"以椅面高 45 推算","pin":[0,0.3,0.7]}],"materials":[{"name":"淺橡木紋","hex":"#C9A06C","where":"櫃台、屋頂收邊"}]}`;
+{"items":[{"code":"FF-01","space":"接待區","name":"圓柱矮凳","qty":2,"unit":"張","size":"約Ø40×H45cm","material":"米白色布面","brand":"","category":"軟裝工程","fixed":false,"basis":"以椅面高 45 推算","pin":[0,0.3,0.7]}],"materials":[{"name":"淺橡木紋","hex":"#C9A06C","where":"櫃台、屋頂收邊"}]}`;
     const buildPrompt = () => PROMPT + ($('known').value.trim() ? '\n\n已知尺寸（以這個為準）：' + $('known').value.trim() : '');
 
     function el(tag, props, ...kids) {
@@ -45,7 +45,7 @@
     function save() {
         clearTimeout(saveTimer);
         saveTimer = setTimeout(() => {
-            const base = { items: state.items, materials: state.materials, known: $('known').value, sample: state.sample };
+            const base = { v: 2, items: state.items, materials: state.materials, known: $('known').value, sample: state.sample };
             try { localStorage.setItem(STORE, JSON.stringify({ ...base, images: state.images })); }
             catch { try { localStorage.setItem(STORE, JSON.stringify({ ...base, images: [] })); } catch { /* 無法儲存時照常使用 */ } }
         }, 300);
@@ -57,6 +57,8 @@
             state.images = (d.images || []).filter(s => /^data:image\//.test(s));
             $('known').value = d.known || '';
             state.sample = d.sample === true;
+            // 第 1 版還沒有軟裝工程，活動家具都放在其他工程，搬過來
+            if (!d.v) (d.items || []).forEach(it => { if (!it.fixed && /其他工程$/.test(it.category)) it.category = '軟裝工程'; });
             if (d.items && d.items.length) load(d); else render();
             return state.images.length > 0 || state.items.length > 0;
         } catch { return false; }
@@ -236,7 +238,7 @@
     }
     $('btnTsv').addEventListener('click', () => {
         const groups = categories.map(c => ({ c, items: included().filter(it => it.category === c) })).filter(g => g.items.length);
-        openDialog('複製哪一類？', '到報價單同一個工程類別，按「從 Excel 貼上」貼進去。一次貼一類。',
+        openDialog('複製哪一類？', '到報價單同一個工程類別，按「從 Excel 貼上」貼進去。一次貼一類。報價單裡還沒有「軟裝工程」時，先貼到「其他工程」。',
             ...groups.map(g => el('button', { onclick: () => copy(toTsv(g.items), g.c, `到報價單的「${g.c}」按「從 Excel 貼上」。`) }, `${g.c}（${g.items.length} 項）`)));
     });
     $('btnCsv').addEventListener('click', async () => {

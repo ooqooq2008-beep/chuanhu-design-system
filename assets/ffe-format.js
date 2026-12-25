@@ -8,12 +8,12 @@ window.FFE = (function () {
     // 只留有意義的值；AI 常直接把「未確認」寫進欄位，視為空白
     const value = (v) => { const s = text(v); return /^(未確認|不明|無|N\/?A|-|—)$/i.test(s) ? '' : s; };
 
-    // categories：報價系統的工程類別；對不到就放最後一類（其他工程）
+    // categories：報價系統的工程類別；對不到就放「其他工程」
     function catIndexOf(v, categories) {
         const pure = (c) => c.split('. ').pop().replace(/\s+/g, '');
         const key = pure(text(v));
         const i = key ? categories.findIndex(c => pure(c) === key) : -1;
-        return i >= 0 ? i : categories.length - 1;
+        return i >= 0 ? i : categories.findIndex(c => pure(c) === '其他工程');
     }
 
     function normalizeItem(it, i, categories) {

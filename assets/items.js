@@ -40,7 +40,7 @@
                         projectCount.value++;
                         (p.items || []).forEach(it => {
                             if (!it.name || !String(it.name).trim()) return;
-                            out.push({ cat: Number.isInteger(it.catIndex) ? it.catIndex : categories.length - 1, name: String(it.name).trim(), unit: String(it.unit || '式').trim(), cost: Number(it.cost) || 0, project: p.projectName || '', date: p.docDate || '' });
+                            out.push({ cat: Number.isInteger(it.catIndex) ? it.catIndex : window.APP_CONFIG.otherCategoryIndex, name: String(it.name).trim(), unit: String(it.unit || '式').trim(), cost: Number(it.cost) || 0, project: p.projectName || '', date: p.docDate || '' });
                         });
                     });
                     rows.value = out;

@@ -577,7 +577,7 @@
             items: [], summaryRemarks: [], grandTotal: 0
         };
 
-        let currentCatIndex = 13;
+        let currentCatIndex = CONFIG.otherCategoryIndex;
 
         for (let i = 0; i < dataArray.length; i++) {
             const row = dataArray[i];
