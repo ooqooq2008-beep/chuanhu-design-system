@@ -95,34 +95,103 @@
         }));
         return images.get(src);
     }
+    const toCanvas = (w, h) => {
+        const c = el('canvas', { width: Math.round(w), height: Math.round(h) });
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        return c;
+    };
     async function shrink(file) {
         const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
         const k = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height));
-        const c = el('canvas', { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
-        const g = c.getContext('2d');
-        g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-        g.drawImage(bmp, 0, 0, c.width, c.height);
+        const c = toCanvas(bmp.width * k, bmp.height * k);
+        c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
         return c.toDataURL('image/jpeg', .88);
     }
+
+    // ---------- PDF（用本站的 pdf.js 在瀏覽器裡逐頁畫成圖片） ----------
+    const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    const baseName = (f) => f.name.replace(/\.\w+$/, '').slice(0, 20);
+    let pdfLib = null;
+    async function loadPdf(file) {
+        const at = (p) => new URL('assets/pdfjs/' + p, document.baseURI).href;
+        // 載入失敗不要記住，下次再試
+        pdfLib = pdfLib || import(at('pdf.min.js')).catch(e => { pdfLib = null; throw e; });
+        const lib = await pdfLib;
+        lib.GlobalWorkerOptions.workerSrc = at('pdf.worker.min.js');
+        return lib.getDocument({ data: await file.arrayBuffer(), cMapUrl: at('cmaps/'), cMapPacked: true, standardFontDataUrl: at('standard_fonts/'), wasmUrl: at('wasm/') });
+    }
+    // 「1-3, 6」→ [1, 2, 3, 6]；看不懂回傳 null
+    function pagesOf(str, total) {
+        const out = new Set();
+        for (const part of str.normalize('NFKC').split(/[,、\s]+/).filter(Boolean)) {
+            const m = /^(\d+)(?:[-~](\d+))?$/.exec(part);
+            if (!m) return null;
+            const a = Number(m[1]), z = Number(m[2] || m[1]);
+            if (a < 1 || z > total || a > z) return null;
+            for (let i = a; i <= z; i++) out.add(i);
+        }
+        return out.size ? [...out].sort((a, b) => a - b) : null;
+    }
+    function askPages(name, total, room) {
+        return new Promise(resolve => {
+            let answer = null;
+            const input = el('input', { id: 'pages', value: '1-' + Math.min(total, room) }), warn = el('p', { role: 'alert' });
+            openDialog('要放哪幾頁？', `${name} 有 ${total} 頁，還能放 ${room} 張。`, el('label', { className: 'fld', htmlFor: 'pages' }, '頁碼，例：1-3, 6'), input, warn,
+                el('button', { className: 'primary', onclick: () => {
+                    const p = pagesOf(input.value, total);
+                    if (!p) { warn.textContent = '頁碼看不懂或超出範圍。'; return; }
+                    if (p.length > room) { warn.textContent = `選了 ${p.length} 頁，最多 ${room} 頁。`; return; }
+                    answer = p; $('dlg').close();
+                } }, '放進來'));
+            $('dlg').addEventListener('close', () => resolve(answer), { once: true });
+        });
+    }
+    async function addPdf(file) {
+        const task = await loadPdf(file);
+        try {
+            const pdf = await task.promise, total = pdf.numPages, room = MAX_SHEETS - state.sheets.length;
+            const pages = total > room ? await askPages(file.name, total, room) : Array.from({ length: total }, (_, i) => i + 1);
+            for (const [k, n] of (pages || []).entries()) {
+                setStatus(`讀取 ${file.name}（${k + 1}／${pages.length} 頁）…`);
+                const page = await pdf.getPage(n), size = page.getViewport({ scale: 1 });
+                const viewport = page.getViewport({ scale: MAX_EDGE / Math.max(size.width, size.height) });
+                const c = toCanvas(viewport.width, viewport.height);
+                await page.render({ canvas: c, viewport }).promise;
+                state.sheets.push({ src: c.toDataURL('image/jpeg', .88), no: '', title: `${baseName(file)} 第 ${n} 頁`, done: false });
+                page.cleanup();
+            }
+        } finally { task.destroy(); }
+    }
+
     function clearAll() {
         Object.assign(state, { sheets: [], view: 0, items: [], facts: [], missing: [], selected: -1, sample: false });
         images.clear();
     }
+    let adding = false;
     async function addFiles(files) {
-        const all = [...files], list = all.filter(f => /^image\/(jpeg|png|webp)$/.test(f.type));
+        const all = [...files], list = all.filter(f => isPdf(f) || /^image\/(jpeg|png|webp)$/.test(f.type));
         if (ctl) return setStatus('看圖中，等這次完成或先按停止，再加圖。', true);
-        if (!list.length) return setStatus(all.some(f => /pdf$/i.test(f.name)) ? 'PDF 請先逐頁存成圖片（JPG 或 PNG）再放進來。' : '請選 JPG、PNG 或 WebP 圖檔。', true);
+        if (adding) return setStatus('上一批還在讀，請等一下。', true);
+        if (!list.length) return setStatus('請選 PDF、JPG、PNG 或 WebP。', true);
+        adding = true; renderAsk();
         if (state.sample) clearAll();
-        const room = MAX_SHEETS - state.sheets.length;
-        let failed = 0;
-        for (const f of list.slice(0, room)) {
-            setStatus('讀取圖檔中…');
-            try { state.sheets.push({ src: await shrink(f), no: '', title: f.name.replace(/\.\w+$/, '').slice(0, 20), done: false }); } catch { failed++; }
+        const problems = [];
+        let over = 0;
+        for (const f of list) {
+            if (state.sheets.length >= MAX_SHEETS) { over++; continue; }
+            setStatus(`讀取 ${f.name}…`);
+            try {
+                if (isPdf(f)) await addPdf(f);
+                else state.sheets.push({ src: await shrink(f), no: '', title: baseName(f), done: false });
+            } catch (e) {
+                problems.push(e && e.name === 'PasswordException' ? `${f.name} 有密碼，請先解除密碼。` : `${f.name} 打不開。`);
+            }
         }
+        adding = false;
         render(); save();
-        const over = list.length - room;
-        const msg = [failed ? `${failed} 張圖打不開，請改存 JPG 再試。` : '', over > 0 ? `最多 ${MAX_SHEETS} 張，有 ${over} 張沒放進來。` : ''].join('');
-        setStatus(msg, !!msg);
+        if (over) problems.push(`最多 ${MAX_SHEETS} 張，有 ${over} 個檔案沒放進來。`);
+        setStatus(problems.join(''), problems.length > 0);
     }
     async function removeSheet(i) {
         const n = state.items.filter(it => it.sheet === i).length;
@@ -190,7 +259,7 @@
     }
     function renderAsk() {
         const left = state.sheets.filter(s => !s.done).length;
-        $('btnAsk').disabled = !sampleFn || !state.sheets.length || !!ctl;
+        $('btnAsk').disabled = !sampleFn || !state.sheets.length || !!ctl || adding;
         $('btnAsk').textContent = left ? `看 ${left} 張圖建標單` : state.sheets.length ? '重看這張圖' : '建標單';
     }
 
@@ -446,7 +515,7 @@
         // 範例只隨 Claude 頁面發佈，不放進 repo
         if (had || !inClaude) return;
         const d = await fetch('sample/sample.json').then(r => r.ok ? r.json() : null).catch(() => null);
-        if (!d || state.sheets.length || state.items.length) return;
+        if (!d || adding || state.sheets.length || state.items.length) return;
         const r = window.BOQ.normalize(d, categories);
         for (const [i, s] of r.sheets.entries()) state.sheets.push({ src: await shrink(await (await fetch(d.sheets[i].src)).blob()), ...s, done: true });
         state.items = r.items.map(it => ({ ...it, sheetNo: r.sheets[it.sheet].no }));
