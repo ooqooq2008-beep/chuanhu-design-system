@@ -16,6 +16,7 @@
     <script src="assets/auth.js"></script>
     <script src="assets/config.js"></script>
     <script src="assets/ffe-format.js"></script>
+    <script src="assets/boq-format.js"></script>
 </head>
 <body>
 
@@ -80,6 +81,7 @@
                 <button id="toggleBtn" class="btn-toggle">隱藏內部成本 (切換為客戶版)</button>
                 <div class="controls-right">
                     <div class="grand-total">總計工程款：<span id="grandTotalText">0</span></div>
+                    <button id="btnImportBoq" class="btn-toggle" title="貼上「看圖面建標單」複製的內容">匯入標單</button>
                     <button id="btnImportFfe" class="btn-toggle" title="貼上「效果圖轉軟裝清單」複製的內容">匯入軟裝清單</button>
                     <button id="btnExportPDF" class="btn-export-pdf" title="自動展開全部細項，轉存完美比例 PDF">📄 下載客戶版 PDF</button>
                     <button id="btnSaveToCloud" class="btn-save">☁️ 儲存至雲端</button>
@@ -172,10 +174,11 @@
 
     <div id="ffeModal" class="modal-overlay">
         <div class="modal-content">
-            <h3>匯入軟裝清單</h3>
-            <p style="color: #7f8c8d; font-size: 14px;">在 <a href="ffe.html" target="_blank">效果圖轉軟裝清單</a> 按「複製給報價系統」，再貼到下面。只會新增，不會改到原本的工項。</p>
+            <h3 id="ffeTitle">匯入軟裝清單</h3>
+            <p style="color: #7f8c8d; font-size: 14px;">在 <a id="ffeLink" href="ffe.html" target="_blank">效果圖轉軟裝清單</a> 按「複製給報價系統」，再貼到下面。只會新增，不會改到原本的工項。</p>
             <textarea id="ffeArea" rows="8" placeholder="請在此貼上..."></textarea>
             <p id="ffePreview" role="status" style="font-size: 14px; min-height: 42px;"></p>
+            <label id="pastCostRow" style="font-size: 14px; margin-bottom: 12px;" hidden><input type="checkbox" id="pastCost" style="width: auto;"> <span id="pastCostText"></span></label>
             <div class="modal-btns">
                 <button id="btnCancelFfe" class="btn-cancel">取消</button>
                 <button id="btnConfirmFfe" class="btn-save" style="background-color: var(--brand-accent)" disabled>加入報價單</button>
