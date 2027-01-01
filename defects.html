@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>川互設計 - 平面圖記缺失</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap">
+    <link rel="stylesheet" href="assets/photos.css">
+    <link rel="stylesheet" href="assets/defects.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <script src="assets/config.js"></script>
+    <script src="assets/photo-core.js"></script>
+    <script src="assets/defect-core.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+    <div class="top"><div class="wrap">
+        <a v-if="!cur && !TRIAL" href="index.html">← 入口</a>
+        <button v-if="cur && !rep" class="link" @click="leaveCase">← 案件</button>
+        <h1>{{ cur ? cur.name : '平面圖記缺失' }}</h1>
+        <button v-if="cur && !rep && !TRIAL" class="link" :disabled="!!busy" @click="backup">{{ needBackup ? '備份（有新資料）' : '備份' }}</button>
+    </div>
+    <div v-if="cur && !rep" class="wrap tabs" role="tablist">
+        <button role="tab" :aria-selected="tab === 'plan'" @click="go('plan')">平面圖</button>
+        <button role="tab" :aria-selected="tab === 'list'" @click="go('list')">缺失 {{ cur.defects.length }}</button>
+        <button role="tab" :aria-selected="tab === 'space'" @click="go('space')">空間</button>
+        <button role="tab" :aria-selected="tab === 'out'" @click="go('out')">出清單</button>
+    </div></div>
+
+    <!-- ================= 案件 ================= -->
+    <main v-if="!cur" class="wrap">
+        <p v-if="TRIAL" class="box">這是手機試用版，用來試手感。這裡不能存 PDF、也不能備份，正式的驗收請用電腦版檔案，不要把真的紀錄留在這裡。</p>
+        <p class="sub">在平面圖上點一下就記一筆缺失，拍照、選空間和工項。資料只存在這台裝置的瀏覽器，不會上傳；<template v-if="!TRIAL">離開工地前記得按「備份」。</template></p>
+        <ul v-if="cases.length" class="caselist">
+            <li v-for="c in cases" :key="c.id">
+                <button class="open" @click="openCase(c.id)"><b>{{ c.name }}</b><span>待改善 {{ c.n.open }}・待複驗 {{ c.n.fixed }}・已通過 {{ c.n.ok }}</span></button>
+                <span v-if="c.dirty && !TRIAL" class="warn">有新資料還沒備份</span>
+                <button class="link" @click="removeCase(c)">刪除</button>
+            </li>
+        </ul>
+        <div class="box">
+            <form class="row" @submit.prevent="addCase">
+                <input v-model="newName" class="field" list="names" aria-label="新案名" placeholder="新增案名（例：板橋 A 宅）">
+                <button class="btn main">新增案件</button>
+            </form>
+            <datalist id="names"><option v-for="x in photoCases" :key="x" :value="x"></option></datalist>
+        </div>
+        <div class="row">
+            <button v-if="SAMPLE" class="btn" :disabled="!!busy" @click="loadSample">載入示範案（假資料）</button>
+            <label v-if="!TRIAL" class="btn">讀回備份檔<input type="file" accept=".json,application/json" hidden @change="onRestore"></label>
+        </div>
+    </main>
+
+    <!-- ================= 平面圖 ================= -->
+    <div v-else-if="!rep && tab === 'plan'" class="work">
+        <div class="stagebox">
+            <div class="plans">
+                <button v-for="p in cur.plans" :key="p.id" class="chip" :aria-pressed="planId === p.id" @click="showPlan(p.id)">{{ p.name }}</button>
+                <label class="chip">＋ 加圖面<input type="file" accept="application/pdf,image/*" hidden @change="onPlan"></label>
+                <button v-if="plan" class="link" @click="renamePlan">改圖名</button>
+                <button v-if="plan" class="link" @click="removePlan">刪圖</button>
+            </div>
+            <div v-if="plan" ref="stage" class="stage" @pointerdown="down" @pointermove="move" @pointerup="up" @pointercancel="cancel" @wheel.prevent="wheel">
+                <img v-if="src(plan.id)" :src="src(plan.id)" alt="平面圖" draggable="false" :style="{ width: plan.w + 'px', height: plan.h + 'px', transform: 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.s + ')' }">
+                <button v-for="d in pins" :key="d.id" class="pin" :class="{ on: d.id === curId }" :data-id="d.id" :aria-label="'缺失 ' + d.no + '，' + statusLabel(d.status)"
+                    :style="{ transform: 'translate(' + (view.x + d.x * plan.w * view.s) + 'px,' + (view.y + d.y * plan.h * view.s) + 'px)' }" @click="$event.detail === 0 && openDefect(d)">
+                    <span :class="'s-' + d.status">{{ d.no }}</span>
+                </button>
+                <div class="tip"><span v-if="moving">點一下新的位置</span><span v-else-if="!cur.defects.length">點圖面上有缺失的地方，就會新增一筆</span></div>
+                <div class="zoom" @pointerdown.stop @pointerup.stop>
+                    <button aria-label="放大" @click="zoomBy(1.5)">＋</button>
+                    <button aria-label="縮小" @click="zoomBy(1 / 1.5)">－</button>
+                    <button aria-label="看整張圖" @click="fitPlan">全圖</button>
+                </div>
+            </div>
+            <div v-else class="empty">
+                <h2>先放一張平面圖</h2>
+                <p class="sub">可以選 PDF（多頁可挑要用的那幾頁）或圖片。</p>
+                <label class="btn main">選平面圖<input type="file" accept="application/pdf,image/*" hidden @change="onPlan"></label>
+            </div>
+        </div>
+
+        <section v-if="def && !moving" class="edit" ref="panel" aria-label="缺失內容">
+            <div class="head"><span class="dot" :class="'s-' + def.status">{{ def.no }}</span><b>{{ def.space || '缺失' }}{{ def.trade ? '・' + def.trade : '' }}</b><button class="btn main" @click="closeDefect">完成</button></div>
+            <div class="in">
+                <h3>缺失照片</h3>
+                <div class="ph">
+                    <button v-for="p in photosOf(def, 'before')" :key="p.id" aria-label="看大圖" @click="big = { d: def, p }"><img v-if="src(p.id)" :src="src(p.id)" alt="缺失照片"></button>
+                    <label>＋ 拍照<br>或選照片<input type="file" accept="image/*" multiple @change="addPhotos($event, 'before')"></label>
+                </div>
+                <h3>空間</h3>
+                <div class="chips">
+                    <button v-for="s in cur.spaces" :key="s.name" class="chip" :aria-pressed="def.space === s.name" @click="def.space = def.space === s.name ? '' : s.name">{{ s.name }}</button>
+                    <button class="chip" @click="addSpace(true)">＋ 其他空間</button>
+                </div>
+                <h3>工項</h3>
+                <div class="chips"><button v-for="t in TRADES" :key="t" class="chip" :aria-pressed="def.trade === t" @click="def.trade = def.trade === t ? '' : t">{{ t }}</button></div>
+                <h3><label for="note">說明</label></h3>
+                <textarea id="note" v-model="def.note" class="field" rows="2" placeholder="例：踢腳板接縫沒補"></textarea>
+                <h3>狀態</h3>
+                <div class="seg"><button v-for="s in STATUS" :key="s.key" :aria-pressed="def.status === s.key" :class="def.status === s.key ? 's-' + s.key : ''" @click="mark(s.key)">{{ s.label }}</button></div>
+                <template v-if="def.status !== 'open' || photosOf(def, 'after').length">
+                    <h3>改善後照片</h3>
+                    <div class="ph">
+                        <button v-for="p in photosOf(def, 'after')" :key="p.id" aria-label="看大圖" @click="big = { d: def, p }"><img v-if="src(p.id)" :src="src(p.id)" alt="改善後照片"></button>
+                        <label>＋ 拍照<br>或選照片<input type="file" accept="image/*" multiple @change="addPhotos($event, 'after')"></label>
+                    </div>
+                </template>
+                <h3>交辦（不會給業主看到負責人）</h3>
+                <div class="two">
+                    <label>負責人／工班<input v-model="def.who" class="field"></label>
+                    <label>改善期限<input v-model="def.due" type="date" class="field"></label>
+                </div>
+                <label class="check"><input type="checkbox" v-model="def.forOwner"> 放進業主驗收清單</label>
+                <p class="sub">{{ dateTime(def.createdAt) }} 記錄<template v-for="(l, i) in def.log" :key="i"><br>{{ dateTime(l.at) }} 改成「{{ statusLabel(l.status) }}」</template></p>
+                <div class="row"><button class="btn" @click="startMove">移動位置</button><button class="link" @click="removeDefect">刪除這筆</button></div>
+            </div>
+        </section>
+    </div>
+
+    <!-- ================= 缺失清單 ================= -->
+    <main v-else-if="!rep && tab === 'list'" class="wrap">
+        <div class="row" style="margin-bottom:14px">
+            <select v-model="f.status" class="field" aria-label="狀態"><option value="">全部狀態</option><option value="undone">還沒通過的</option><option v-for="s in STATUS" :key="s.key" :value="s.key">{{ s.label }}</option></select>
+            <select v-model="f.space" class="field" aria-label="空間"><option value="">全部空間</option><option v-for="x in used('space')" :key="x">{{ x }}</option></select>
+            <select v-model="f.trade" class="field" aria-label="工項"><option value="">全部工項</option><option v-for="x in used('trade')" :key="x">{{ x }}</option></select>
+        </div>
+        <ul v-if="listed.length" class="rows">
+            <li v-for="d in listed" :key="d.id"><button @click="locate(d)">
+                <span class="dot" :class="'s-' + d.status">{{ d.no }}</span>
+                <span class="tx"><b>{{ d.space || NO_SPACE }}・{{ d.trade || NO_TRADE }}</b><span>{{ d.note || '沒有說明' }}</span></span>
+                <img v-if="d.photos.length && src(d.photos[0].id)" :src="src(d.photos[0].id)" alt="">
+                <small :class="'t-' + d.status">{{ statusLabel(d.status) }}</small>
+            </button></li>
+        </ul>
+        <p v-else class="empty">{{ cur.defects.length ? '沒有符合條件的缺失。' : '還沒有缺失。到「平面圖」點一下就能新增。' }}</p>
+    </main>
+
+    <!-- ================= 空間查驗 ================= -->
+    <main v-else-if="!rep && tab === 'space'" class="wrap">
+        <p class="sub">每個空間看完按「看過了」。沒按過的，業主清單上會列為還沒查驗。</p>
+        <table class="spaces">
+            <tr v-for="r in spaceList" :key="r.name">
+                <td><b>{{ r.name }}</b></td>
+                <td><span v-if="r.state === 'bad'" class="t-open">還有 {{ r.open + r.fixed }} 項沒通過</span><span v-else-if="r.state === 'done'" class="t-ok">已查驗</span><span v-else>未查驗</span></td>
+                <td><button class="btn" @click="toggleSpace(r)">{{ r.checkedAt ? '取消看過' : '看過了' }}</button> <button v-if="!r.total" class="link" @click="removeSpace(r)">移除</button></td>
+            </tr>
+        </table>
+        <p><button class="btn" @click="addSpace(false)">＋ 新增空間</button></p>
+    </main>
+
+    <!-- ================= 出清單 ================= -->
+    <main v-else-if="!rep" class="wrap">
+        <div class="box">
+            <h2>給業主：驗收缺失清單</h2>
+            <p class="sub">依空間排，有位置圖、照片、狀態和簽名欄。不會出現負責人和沒勾選給業主的項目。</p>
+            <label class="check"><input type="checkbox" v-model="withDone"> 已通過的也列出來</label>
+            <button class="btn main" :disabled="!!busy" @click="openReport('owner')">預覽業主清單</button>
+        </div>
+        <div class="box">
+            <h2>給工班：缺失改善通知</h2>
+            <p class="sub">依工項排，只列還沒通過的。</p>
+            <div class="row">
+                <select v-model="outTrade" class="field" aria-label="工項"><option value="">全部工項</option><option v-for="x in used('trade')" :key="x">{{ x }}</option></select>
+                <button class="btn main" :disabled="!!busy" @click="openReport('trade')">預覽工班清單</button>
+                <button class="btn" @click="copyWorker">複製 LINE 文字</button>
+            </div>
+        </div>
+    </main>
+
+    <!-- ================= A4 預覽 ================= -->
+    <div v-else class="wrap">
+        <div class="tools row">
+            <button class="btn" @click="rep = null">← 回去修改</button>
+            <template v-if="!TRIAL"><button class="btn main" @click="printPdf">存成 PDF</button><span class="sub" style="margin:0">電腦在列印視窗選「另存為 PDF」；iPhone 在列印畫面按分享，可存到「檔案」。</span></template>
+        </div>
+        <article class="sheet">
+            <header>
+                <div><div class="kind">{{ rep.title }}</div><h1>{{ cur.name }}</h1></div>
+                <div class="meta"><b>{{ COMPANY }}</b><br>{{ today }}</div>
+            </header>
+            <p class="sum"><span>共 <b>{{ rep.stats.total }}</b> 項</span><span class="t-open">待改善 <b>{{ rep.stats.open }}</b></span><span class="t-fixed">待複驗 <b>{{ rep.stats.fixed }}</b></span><span class="t-ok">已通過 <b>{{ rep.stats.ok }}</b></span></p>
+            <p v-if="rep.shown < rep.stats.total" class="note">以下只列還沒通過的 {{ rep.shown }} 項。</p>
+            <p v-if="rep.kind === 'owner'" class="note">已查驗 {{ rep.spaces - rep.unchecked.length }}／{{ rep.spaces }} 個空間{{ rep.unchecked.length ? '，還沒查驗：' + rep.unchecked.join('、') : '' }}。</p>
+            <figure v-for="p in rep.plans" :key="p.id" class="planfig">
+                <h2>{{ p.name }}</h2>
+                <div class="map" :style="{ width: 'min(100%, ' + (200 * p.w / p.h) + 'mm)' }"><img :src="src(p.id)" :alt="p.name"><span v-for="d in p.pins" :key="d.id" class="dot" :class="'s-' + d.status" :style="{ left: d.x * 100 + '%', top: d.y * 100 + '%' }">{{ d.no }}</span></div>
+            </figure>
+            <template v-for="g in rep.groups" :key="g.name">
+                <h2>{{ g.name }}（{{ g.items.length }}）</h2>
+                <div v-for="d in g.items" :key="d.id" class="item">
+                    <div class="crop"><img :src="src(d.planId)" alt="位置" :style="cropStyle(d)"><span class="dot" :class="'s-' + d.status" style="left:50%;top:50%">{{ d.no }}</span></div>
+                    <div>
+                        <div class="line"><span>{{ d.no }}．{{ rep.kind === 'owner' ? (d.trade || NO_TRADE) : (d.space || NO_SPACE) }}</span><span :class="'t-' + d.status">{{ statusLabel(d.status) }}</span></div>
+                        <p>{{ d.note || '（看照片）' }}</p>
+                        <p class="small">{{ date(d.createdAt) }} 記錄<template v-if="d.status !== 'open'">・{{ date(statusAt(d)) }} {{ statusLabel(d.status) }}</template><template v-if="d.due">・預計 {{ d.due.replace(/-/g, '/') }} 前改善</template><template v-if="rep.kind === 'trade' && d.who">・負責：{{ d.who }}</template></p>
+                    </div>
+                    <div v-if="d.photos.length" class="shots2"><figure v-for="p in d.photos" :key="p.id"><img :src="src(p.id)" alt=""><figcaption>{{ p.kind === 'after' ? '改善後' : '缺失' }}　{{ date(p.at) }}</figcaption></figure></div>
+                </div>
+            </template>
+            <p v-if="!rep.shown" class="report">目前沒有要列出的缺失。</p>
+            <div v-if="rep.kind === 'owner'" class="sign"><div>業主簽名</div><div>設計師簽名</div><div>日期</div></div>
+        </article>
+    </div>
+
+    <!-- ================= 對話框 ================= -->
+    <div v-if="picker" class="veil"><div class="dialog big" role="dialog" aria-modal="true" aria-label="挑圖面">
+        <h2>要用哪幾頁？</h2>
+        <div class="pages"><label v-for="p in picker.pages" :key="p.no" :class="{ on: p.on }"><img v-if="p.thumb" :src="p.thumb" alt=""><input type="checkbox" v-model="p.on"> 第 {{ p.no }} 頁</label></div>
+        <div class="row"><button class="btn" @click="closePicker">取消</button><button class="btn main" :disabled="!!busy || !picker.pages.some(p => p.on)" @click="importPages">加入 {{ picker.pages.filter(p => p.on).length }} 張</button></div>
+    </div></div>
+    <div v-if="big" class="veil viewer" role="dialog" aria-modal="true" aria-label="照片">
+        <img :src="src(big.p.id)" alt="照片">
+        <div class="row"><button class="btn" @click="removePhoto">刪除照片</button><button class="btn" @click="big = null">關閉</button></div>
+    </div>
+    <div v-if="box" class="veil"><form class="dialog" role="dialog" aria-modal="true" @submit.prevent="answer(true)">
+        <p>{{ box.text }}</p>
+        <input v-if="box.input" v-model="box.value" class="field" id="boxinput" style="margin-bottom:16px" :aria-label="box.text">
+        <div class="row"><button v-if="!box.only" type="button" class="btn" @click="answer(false)">取消</button><button class="btn main" id="boxok">{{ box.ok }}</button></div>
+    </form></div>
+    <div v-if="busy || notice" class="notice" role="status"><span>{{ busy || notice }}</span><button v-if="!busy" class="link" @click="notice = ''">知道了</button></div>
+</div>
+<script src="assets/defects.js"></script>
+</body>
+</html>
